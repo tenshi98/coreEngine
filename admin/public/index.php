@@ -45,11 +45,12 @@ require_once __DIR__ . '/../../vendors/application/security/AuditLogger.php';
 /**********************************************************************************************************************************/
 /**********************   Componentes   **********************/
 // Se cargan componentes de la plataforma
-$Autoload = '../../vendors/application/controller/;'; // Controladores
-$Autoload.= ' ../../vendors/application/models/;';    // Modelos
-$Autoload.= ' ../../vendors/application/utils/;';     // Utilidades
-$Autoload.= ' ../../vendors/application/functions/;'; // Funciones
-$Autoload.= ' ../app/helpers/;';                      // Helpers
+$Autoload = '../../vendors/application/controller/;';         // Controladores
+$Autoload.= ' ../../vendors/application/models/;';            // Modelos
+$Autoload.= ' ../../vendors/application/utils/;';             // Utilidades
+$Autoload.= ' ../../vendors/application/functions/;';         // Funciones
+$Autoload.= ' ../../vendors/application/functions_commons/;'; // Funciones Comunes
+$Autoload.= ' ../app/helpers/;';                              // Helpers
 
 /**********************     Modulos     **********************/
 // Se listan las carpetas con los modulos
@@ -68,6 +69,7 @@ foreach ($arrDirectory as $x_Directory) {
         $Autoload .= ' ' . $x_Directory . '/' . $list . '/testing/;';    // Pruebas del modulo
         $Autoload .= ' ' . $x_Directory . '/' . $list . '/widgets/;';    // Widgets del modulo
         $Autoload .= ' ' . $x_Directory . '/' . $list . '/functions/;';  // Funciones internas del modulo
+        $Autoload .= ' ' . $x_Directory . '/' . $list . '/configs/;';    // Configuracion del modulo
     }
 }
 
