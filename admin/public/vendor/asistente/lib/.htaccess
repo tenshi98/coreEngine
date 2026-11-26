@@ -1,0 +1,17 @@
+# Tipos MIME de la libreria vendorizada del asistente (TASK-002.8).
+# .wasm como application/wasm: necesario para la compilacion en streaming.
+# .mjs/.js como text/javascript: necesario para import() de modulos y workers.
+<IfModule mod_mime.c>
+    AddType application/wasm .wasm
+    AddType text/javascript .mjs .js
+</IfModule>
+
+# Los workers de onnxruntime-web / tesseract.js se crean desde pantallas con
+# Cross-Origin-Embedder-Policy: require-corp (D-03). Un worker dedicado debe
+# declarar el mismo COEP en la respuesta de su script, si no el navegador lo bloquea.
+<IfModule mod_headers.c>
+    <FilesMatch "\.(mjs|js)$">
+        Header set Cross-Origin-Embedder-Policy "require-corp"
+        Header set Cross-Origin-Resource-Policy "same-origin"
+    </FilesMatch>
+</IfModule>
