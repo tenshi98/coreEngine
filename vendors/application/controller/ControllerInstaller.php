@@ -305,9 +305,94 @@ class ControllerInstaller {
         $singleRow = $params['singleRow'] ?? false;
         $params    = $params['params'] ?? [];
 
+        /**********************  Compatibilidad MySQL  **********************/
+        // MySQL no soporta ADD INDEX / ADD COLUMN IF NOT EXISTS (solo MariaDB)
+        if (is_string($query) && preg_match('/^\s*ALTER\s+TABLE\s/i', $query) === 1) {
+            $query = $this->adaptarIfNotExists($query, $DBConn);
+            // Nada que aplicar: todo ya existe
+            if ($query === '') {
+                return ['status' => true, 'data' => 0];
+            }
+        }
+
         /**********************  Retorno datos  **********************/
         //devuelvo resultados
         return $this->queryBuilder->queryExecute($query, $DBConn, $showQuery, $singleRow, $params);
+    }
+
+    /************************************************************************************************************/
+    /**
+     * Reescribe un ALTER TABLE con "ADD [UNIQUE] INDEX|COLUMN IF NOT EXISTS" a SQL compatible
+     * con MySQL y MariaDB, comprobando antes en information_schema si el indice/columna existe.
+     *
+     * @param string $query  Sentencia ALTER TABLE.
+     * @param mixed  $DBConn Conexion PDO.
+     * @return string Query adaptada; '' si no queda ninguna clausula por aplicar.
+     */
+    protected function adaptarIfNotExists(string $query, $DBConn): string {
+
+        /**********************  Valores  **********************/
+        // Si no hay IF NOT EXISTS no se toca nada
+        if (stripos($query, 'IF NOT EXISTS') === false) {
+            return $query;
+        }
+        if (preg_match('/^\s*ALTER\s+TABLE\s+`?(\w+)`?\s+(.*?);?\s*$/is', $query, $m) !== 1) {
+            return $query;
+        }
+        $tabla = $m[1];
+        $body  = $m[2];
+
+        /**********************  Cláusulas de primer nivel  **********************/
+        $clausulas = [];
+        $actual    = '';
+        $nivel     = 0;
+        $len       = strlen($body);
+        for ($i = 0; $i < $len; $i++) {
+            $c = $body[$i];
+            if ($c === '(') { $nivel++; }
+            if ($c === ')') { $nivel--; }
+            if ($c === ',' && $nivel === 0) {
+                $clausulas[] = trim($actual);
+                $actual      = '';
+                continue;
+            }
+            $actual .= $c;
+        }
+        if (trim($actual) !== '') {
+            $clausulas[] = trim($actual);
+        }
+
+        /**********************  Filtrado  **********************/
+        $salida = [];
+        try {
+            foreach ($clausulas as $cl) {
+                // Indices
+                if (preg_match('/^ADD\s+(UNIQUE\s+)?(?:INDEX|KEY)\s+IF\s+NOT\s+EXISTS\s+`?(\w+)`?\s*(.*)$/is', $cl, $x) === 1) {
+                    $stmt = $DBConn->prepare('SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ? LIMIT 1');
+                    $stmt->execute([$tabla, $x[2]]);
+                    if ($stmt->fetchColumn() === false) {
+                        $salida[] = 'ADD ' . trim($x[1]) . ($x[1] !== '' ? ' ' : '') . 'INDEX ' . $x[2] . ' ' . $x[3];
+                    }
+                    continue;
+                }
+                // Columnas
+                if (preg_match('/^ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+`?(\w+)`?\s*(.*)$/is', $cl, $x) === 1) {
+                    $stmt = $DBConn->prepare('SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1');
+                    $stmt->execute([$tabla, $x[1]]);
+                    if ($stmt->fetchColumn() === false) {
+                        $salida[] = 'ADD COLUMN ' . $x[1] . ' ' . $x[2];
+                    }
+                    continue;
+                }
+                $salida[] = $cl;
+            }
+        } catch (\Throwable $e) {
+            // Si falla la comprobacion se devuelve la query original
+            return $query;
+        }
+
+        /**********************  Retorno  **********************/
+        return $salida ? 'ALTER TABLE ' . $tabla . ' ' . implode(',', $salida) . ';' : '';
     }
 
     /************************************************************************************************************/
@@ -391,6 +476,79 @@ class ControllerInstaller {
         /**********************  Retorno datos  **********************/
         //devuelvo resultados
         return $this->queryBuilder->queryDropTable($query, $DBConn, $showQuery);
+    }
+
+    /************************************************************************************************************/
+    /**
+     * Crea una nueva base de datos en el servidor de base de datos especificado.
+     *
+	 * @example
+	 * ```php
+	 *  // Se generan los datos de conexión
+     *  $query = [
+     *      'dbName' => $DBName,
+     *  ];
+     *  $newBDConn = [
+     *      'HOSTNAME' => $Host,
+     *      'USERNAME' => $Admin_Usuario,
+     *      'PASSWORD' => $Admin_Password,
+     *      'PORT'     => $Port,
+     *      'CHARSET'  => $Charset,
+     *  ];
+     *  //Se genera el array con datos
+     *  $xParams  = ['query' => $query, 'newBDConn' => $newBDConn];
+     *  // Ejecuto la query
+     *  $CreateDB = ControllerInstaller::Base_createDatabase($xParams);
+	 * ```
+	 *
+     */
+    public static function Base_createDatabase(array &$params){
+
+        /**********************     Valores     **********************/
+        // Extraer parámetros con valores por defecto
+        $query     = $params['query'] ?? '';
+        $showQuery = $params['showQuery'] ?? false;
+        $DBConn    = $params['newBDConn'] ?? [];
+
+        /**********************  Retorno datos  **********************/
+        //devuelvo resultados
+        return (new QueryBuilder())->createDatabase($query, $DBConn, $showQuery);
+    }
+
+    /************************************************************************************************************/
+    /**
+     * Procesa y ejecuta el contenido de un archivo SQL externo en la base de datos.
+     *
+	 * @example
+	 * ```php
+	 *  // Se generan los datos de conexión
+     *  $BD_Data = [
+     *      'HOSTNAME' => $Host,
+     *      'USERNAME' => $Admin_Usuario,
+     *      'PASSWORD' => $Admin_Password,
+     *      'PORT'     => $Port,
+     *      'CHARSET'  => $Charset,
+     *      'DATABASE' => $DBName,
+     *  ];
+     *  //Se genera conexion a la base de datos utilizando la conexion normal
+     *  $newBDConn = Database::getSQLConnection($BD_Data);
+     *  //Se genera el array con datos
+     *  $xParams  = ['filepath' => $filepath, 'newBDConn' => $newBDConn];
+     *  // Ejecuto la query
+     *  $ExecuteFileSQL = ControllerInstaller::Base_executeFile($xParams);
+	 * ```
+	 *
+     */
+    public static function Base_executeFile(array &$params){
+
+        /**********************     Valores     **********************/
+        // Extraer parámetros con valores por defecto
+        $filepath  = $params['filepath'] ?? '';
+        $DBConn    = $params['newBDConn'] ?? [];
+
+        /**********************  Retorno datos  **********************/
+        //devuelvo resultados
+        return (new QueryBuilder())->executeFile($filepath, $DBConn);
     }
 
     /************************************************************************************************************/
