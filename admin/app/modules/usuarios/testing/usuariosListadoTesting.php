@@ -217,6 +217,8 @@ class usuariosListadoTesting extends ControllerBase {
             'Fnc_WidgetsCommon' => new UIWidgetsCommon(),
             'Fnc_WidgetsViews'  => new UIWidgetsViews(),
             'Fnc_CommonData'  => new FunctionsCommonData(),
+            'Fnc_WidgetsMaps' => new UIWidgetsMaps(),
+            'arrGeoCut'       => [['13101', 13, 13101]],
             'arrList'         => [[
                 'idUsuario'     => 7,
                 'email'         => 'tester@example.com',
@@ -1487,6 +1489,46 @@ class usuariosListadoTesting extends ControllerBase {
         }
 
         return $niveles;
+    }
+
+    /******************************************************************************/
+    /*                       SELECTOR GEOGRAFICO (PICKER)                          */
+    /******************************************************************************/
+    /**
+     * Prueba estatica del cableado del selector geografico: arrGeoCut en listAll, picker en la
+     * vista de alta y coherencia comuna-region en Insert/Update.
+     *
+     * @return array Resultado por caso
+     */
+    public function pickerGeoTest(){
+
+        $results = [];
+
+        $listAll = $this->cuerpoMetodo('listAll');
+        $this->addCase($results, 'listall_arrgeocut',
+            str_contains($listAll, "'arrGeoCut'") && str_contains($listAll, 'getGeoComunasCut('),
+            'listAll no define arrGeoCut con getGeoComunasCut()');
+        $this->addCase($results, 'listall_widgets_maps', str_contains($listAll, "'Fnc_WidgetsMaps'"),
+            'listAll no pasa Fnc_WidgetsMaps a la vista');
+
+        $vista = $this->codigoFuente($this->rutaModulo('../views/'.self::CONTROLADOR.'-formNew.php'));
+        $this->addCase($results, 'form_new_picker', str_contains($vista, 'leaFletMap_geo_picker('),
+            'la vista formNew no invoca leaFletMap_geo_picker');
+        $this->addCase($results, 'form_new_picker_selects',
+            str_contains($vista, "'selectCiudad' => 'idCiudad'") && str_contains($vista, "'selectComuna' => 'idComuna'"),
+            'el picker no apunta a los selects idCiudad e idComuna');
+
+        foreach (['Insert', 'Update'] as $metodo) {
+            $this->addCase($results, 'check_comuna_'.strtolower($metodo),
+                str_contains($this->cuerpoMetodo($metodo), 'checkComunaEnCiudad('),
+                $metodo.' no llama a checkComunaEnCiudad');
+        }
+
+        $this->addCase($results, 'check_comuna_privado',
+            method_exists(self::CONTROLADOR, 'checkComunaEnCiudad') && (new ReflectionMethod(self::CONTROLADOR, 'checkComunaEnCiudad'))->isPrivate(),
+            'checkComunaEnCiudad debe ser un metodo privado');
+
+        return $results;
     }
 
 }

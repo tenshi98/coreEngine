@@ -420,8 +420,8 @@ class entidadesListadoTesting extends ControllerBase {
         $this->contratoPresentacion($results, 'Resumen', 'Resumen', '1');
         $this->contratoPresentacion($results, 'ResumenUpdate', 'Resumen-Update', '2');
 
-        $this->addCase($results, 'rutavista_resuelta', substr_count($codigo, 'returnRutaVista(__DIR__') === 6,
-            'las 6 vistas deben resolver su ruta con returnRutaVista()');
+        $this->addCase($results, 'rutavista_resuelta', substr_count($codigo, 'returnRutaVista(__DIR__') === 7,
+            'las 7 vistas (incluido el parcial UpdateListRows, ADR-0022) deben resolver su ruta con returnRutaVista()');
         $this->addCase($results, 'errores_showerror', substr_count($codigo, 'showError(') === 6,
             'las 6 vistas deben manejar el fallo de consulta con showError()');
         $this->addCase($results, 'fallback_mergeresponses', substr_count($codigo, 'mergeResponses(') === 6,
@@ -630,8 +630,8 @@ class entidadesListadoTesting extends ControllerBase {
         /*====================================*/
         $this->addCase($results, 'id_descifrado_vistas', substr_count($codigo, "encryptDecrypt('decrypt', \$params['id'])") === 3,
             'View/Resumen/ResumenUpdate deben descifrar $params[\'id\']');
-        $this->addCase($results, 'id_valido_vistas', substr_count($codigo, "isValidDecrypted(\$EntidadID, 'id')") === 4,
-            'View/Resumen/ResumenUpdate e Insert deben validar el ID con isValidDecrypted()');
+        $this->addCase($results, 'id_valido_vistas', substr_count($codigo, "isValidDecrypted(\$EntidadID, 'id')") === 3,
+            'View/Resumen/ResumenUpdate deben validar el ID con isValidDecrypted() (Insert no recibe ID)');
 
         /************************************/
         // Retorno los datos
@@ -1392,6 +1392,43 @@ class entidadesListadoTesting extends ControllerBase {
 
     /******************************************************************************/
     /*                   COHERENCIA DE NIVELES (LISTADO / FILTRO)                 */
+    /******************************************************************************/
+    /**
+     * Prueba estatica del cableado de GeoSugerencia (aviso de comuna por coordenadas):
+     * ResumenUpdate define la clave y la columna ComunaCodCUT, la vista la usa y el
+     * controlador no geocodifica por red dentro de ResumenUpdate.
+     *
+     * @return array Resultado por caso
+     */
+    public function geoSugerenciaTest(){
+
+        $results   = [];
+        $fuente    = $this->fuenteControlador();
+        $cuerpo    = $this->cuerpoMetodo($fuente, 'ResumenUpdate');
+        $vista     = $this->codigoFuente($this->rutaModulo('../views/'.self::CONTROLADOR.'-Resumen-Update.php'));
+
+        $this->addCase($results, 'resumenupdate_define_geosugerencia',
+            strpos($cuerpo, "'GeoSugerencia'") !== false && strpos($cuerpo, 'comunaPorCoordenadas') !== false,
+            'ResumenUpdate no define la clave GeoSugerencia con comunaPorCoordenadas');
+        $this->addCase($results, 'resumenupdate_consulta_comunacodcut',
+            strpos($cuerpo, 'CodCUT AS ComunaCodCUT') !== false,
+            'ResumenUpdate no consulta core_ubicacion_comunas.CodCUT AS ComunaCodCUT');
+        $this->addCase($results, 'vista_usa_geosugerencia',
+            strpos($vista, 'GeoSugerencia') !== false && strpos($vista, 'ComunaCodCUT') !== false,
+            'la vista entidadesListado-Resumen-Update.php no usa GeoSugerencia/ComunaCodCUT');
+        $this->addCase($results, 'vista_escapa_comunas',
+            strpos($vista, 'htmlspecialchars') !== false,
+            'la vista no escapa las comunas con htmlspecialchars');
+        $this->addCase($results, 'resumenupdate_sin_geocodificacion_externa',
+            $cuerpo !== '' && strpos($cuerpo, 'getGeocodeDataInverso') === false,
+            'ResumenUpdate llama a getGeocodeDataInverso (o no se encontro el metodo)');
+
+        /************************************/
+        // Retorno los datos
+        return $results;
+
+    }
+
     /******************************************************************************/
     /**
      * Verifica que el boton "Quitar Filtro" de la vista de listado (visible para todo usuario,

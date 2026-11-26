@@ -385,6 +385,189 @@ class coreSistemaTesting extends ControllerBase {
     /*******************************************************************/
     // Widgets descubiertos sinteticos (misma forma que discover())
     /*******************************************************************/
+    // Modo y ModeloLocal en el dataCheck de coreSistema (TASK-037.17): formato; el rango 1..3 y el catalogo los aplica prepareAsistenteIA
+    /*******************************************************************/
+    public function asistenteIAModoDataCheckTest(){
+        $results = [];
+        $base    = $this->postValido();
+        $p9      = ['AsistenteIA_Modo' => '9', 'AsistenteIA_ModeloLocal' => 'llm-qwen2.5-0.5b'];
+        $ok      = fn(array $extra) => ($this->validarPost($extra + $base)['status'] ?? null) === true;
+        $this->addCase($results, 'asistenteia_modo_datacheck_valido',
+            $ok(['AsistenteIA_Modo' => '1', 'AsistenteIA_ModeloLocal' => 'llm-qwen2.5-0.5b']) && $ok(['AsistenteIA_Modo' => '3', 'AsistenteIA_ModeloLocal' => 'llm-smollm2-360m']) && $ok([]),
+            'Modo entero y ModeloLocal de hasta 48 caracteres deben pasar el dataCheck (y un POST sin ellos tambien)');
+        $this->addCase($results, 'asistenteia_modo_datacheck_no_entero',
+            !$ok(['AsistenteIA_Modo' => 'x', 'AsistenteIA_ModeloLocal' => 'llm-qwen2.5-0.5b']) && !$ok(['AsistenteIA_Modo' => '1.5', 'AsistenteIA_ModeloLocal' => 'llm-qwen2.5-0.5b']),
+            'un Modo no entero debe rechazarse en el dataCheck');
+        $this->addCase($results, 'asistenteia_modo_datacheck_modelo_largo',
+            $ok(['AsistenteIA_Modo' => '1', 'AsistenteIA_ModeloLocal' => str_repeat('a', 48)]) && !$ok(['AsistenteIA_Modo' => '1', 'AsistenteIA_ModeloLocal' => str_repeat('a', 49)]),
+            'ModeloLocal de 48 caracteres se acepta y de 49 se rechaza en el dataCheck');
+        $this->addCase($results, 'asistenteia_modo_9_rechazado_en_servicio',
+            $ok(['AsistenteIA_Modo' => '9', 'AsistenteIA_ModeloLocal' => 'llm-qwen2.5-0.5b']) && SystemConfigService::prepareAsistenteIA($p9, fn() => null) !== null,
+            'Modo 9 pasa el formato entero del dataCheck pero prepareAsistenteIA debe rechazarlo (rango 1..3)');
+        return $results;
+    }
+
+    /*******************************************************************/
+    // Servicio SystemConfigService: opciones de configuracion en el JSON Config_Opciones
+    /*******************************************************************/
+    public function servicioConfigOpcionesTest(){
+
+        $results = [];
+        $this->addCase($results, 'servicio_existe', class_exists('SystemConfigService'),
+            'no existe la clase SystemConfigService');
+        if(!class_exists('SystemConfigService')){
+            return $results;
+        }
+
+        /*====================================*/
+        // Contrato de claves: 41 opciones, sin Config_Principal_Widgets
+        /*====================================*/
+        $this->addCase($results, 'claves_41', count(SystemConfigService::KEYS) === 41,
+            'SystemConfigService::KEYS debe declarar las 41 opciones');
+        $this->addCase($results, 'sin_widgets', !isset(SystemConfigService::KEYS['Config_Principal_Widgets']),
+            'Config_Principal_Widgets no debe formar parte del JSON de opciones');
+
+        /*====================================*/
+        // decode tolerante
+        /*====================================*/
+        $this->addCase($results, 'decode_vacio',
+            SystemConfigService::decode(null) === [] && SystemConfigService::decode('') === [] && SystemConfigService::decode('{no') === [],
+            'decode() debe devolver [] ante null, vacio o JSON invalido');
+        $dec = SystemConfigService::decode('{"KanbanTareasUsoTareas":"2","Config_IA_ApiKey":"k","desconocida":1}');
+        $this->addCase($results, 'decode_tipos_alias',
+            $dec === ['KanbanTareasUsoTareas' => 2, 'Config_IA_apiKey' => 'k'],
+            'decode() debe castear enteros, resolver alias e ignorar claves desconocidas');
+
+        /*====================================*/
+        // flatten: JSON gana sobre columna legada, defaults y alias de vistas
+        /*====================================*/
+        $json = '{"sistemaUsoWhatsapp":2,"Config_IA_apiKey":"clave","Config_IA_Provider":null}';
+        $row  = SystemConfigService::flatten(['idSistema' => 1, 'Config_Opciones' => $json, 'sistemaUsoWhatsapp' => 1,
+                                              'Config_Principal_Widgets' => '[]'], true);
+        $this->addCase($results, 'flatten_json_gana', $row['sistemaUsoWhatsapp'] === 2,
+            'flatten() debe dar prioridad al JSON sobre la columna legada');
+        $this->addCase($results, 'flatten_plano_sin_columna',
+            !array_key_exists('Config_Opciones', $row) && $row['Config_Principal_Widgets'] === '[]' && $row['idSistema'] === 1,
+            'flatten() debe quitar Config_Opciones y respetar las demas columnas');
+        $this->addCase($results, 'flatten_alias_vistas',
+            $row['Config_IA_ApiKey'] === 'clave' && $row['Config_IA_apiKey'] === 'clave',
+            'flatten($row, true) debe exponer Config_IA_ApiKey ademas de Config_IA_apiKey');
+        $this->addCase($results, 'flatten_defaults',
+            $row['KanbanTareasUsoTareas'] === 1 && $row['Config_IA_Provider'] === null && $row['Config_API_GoogleMaps'] === '',
+            'flatten() debe rellenar con su valor por defecto las claves ausentes');
+        $this->addCase($results, 'flatten_no_array', SystemConfigService::flatten(false) === false,
+            'flatten() debe devolver tal cual un valor que no es arreglo');
+
+        /*====================================*/
+        // Copiloto asistenteIA: claves AsistenteIA_*, clave cifrada, validacion
+        /*====================================*/
+        $post = ['AsistenteIA_Uso' => '2', 'AsistenteIA_Provider' => 'anthropic', 'AsistenteIA_Endpoint' => 'https://x.example.test/v1',
+                 'AsistenteIA_ApiKey' => 'sk-prueba-1234', 'AsistenteIA_Timeout' => '30', 'AsistenteIA_Temperature' => '0,5'];
+        $errAIA = SystemConfigService::prepareAsistenteIA($post);
+        $jsonAIA = SystemConfigService::pack($post, null);
+        $decAIA  = SystemConfigService::decode($jsonAIA);
+        $this->addCase($results, 'asistenteia_guarda_clave_cifrada',
+            $errAIA === null && ($decAIA['AsistenteIA_ApiKey'] ?? '') !== '' && !str_contains($jsonAIA, 'sk-prueba-1234')
+            && SystemConfigService::decryptAsistenteIAKey($decAIA['AsistenteIA_ApiKey']) === 'sk-prueba-1234',
+            'la clave del copiloto debe guardarse cifrada y poder descifrarse');
+        $this->addCase($results, 'asistenteia_tipos',
+            $decAIA['AsistenteIA_Uso'] === 2 && $decAIA['AsistenteIA_Timeout'] === 30 && $decAIA['AsistenteIA_Temperature'] === '0.5',
+            'las opciones del copiloto deben castearse (enteros y temperatura normalizada)');
+        $vacia = ['AsistenteIA_ApiKey' => '', 'AsistenteIA_Model' => 'm'];
+        SystemConfigService::prepareAsistenteIA($vacia);
+        $decKeep = SystemConfigService::decode(SystemConfigService::pack($vacia, $jsonAIA));
+        $this->addCase($results, 'asistenteia_clave_vacia_conserva',
+            SystemConfigService::decryptAsistenteIAKey($decKeep['AsistenteIA_ApiKey'] ?? '') === 'sk-prueba-1234' && $decKeep['AsistenteIA_Model'] === 'm',
+            'una clave vacia en el formulario debe conservar la guardada');
+        $borrar = ['AsistenteIA_ApiKeyBorrar' => '2'];
+        SystemConfigService::prepareAsistenteIA($borrar);
+        $this->addCase($results, 'asistenteia_borrar_clave',
+            (SystemConfigService::decode(SystemConfigService::pack($borrar, $jsonAIA))['AsistenteIA_ApiKey'] ?? 'x') === '',
+            'el switch borrar debe eliminar la clave guardada');
+        $mask = SystemConfigService::maskForView(SystemConfigService::flatten(['Config_Opciones' => $jsonAIA]));
+        $this->addCase($results, 'asistenteia_mascara_vista',
+            $mask['AsistenteIA_ApiKey'] === '' && $mask['AsistenteIA_ApiKeyMask'] === '****1234',
+            'la vista solo debe recibir la clave enmascarada');
+        $malos = [['AsistenteIA_Provider' => 'otro'], ['AsistenteIA_Endpoint' => 'file:///etc/passwd'], ['AsistenteIA_Timeout' => '999'], ['AsistenteIA_MaxTokens' => '0'], ['AsistenteIA_Temperature' => '5']];
+        $rechazados = 0;
+        foreach ($malos as $m) { if (SystemConfigService::prepareAsistenteIA($m) !== null) { $rechazados++; } }
+        $this->addCase($results, 'asistenteia_validaciones', $rechazados === count($malos),
+            'proveedor, endpoint no http(s), rangos y temperatura invalidos deben rechazarse');
+
+        // Modo / ModeloLocal (TASK-037.2): costura de catalogo, sin BD
+        $consultas = 0;
+        $catalogo = function (string $clave) use (&$consultas) {
+            $consultas++;
+            return ['llm-qwen2.5-0.5b' => ['Tarea' => 'generacion', 'EstadoDescarga' => 1],
+                    'llm-listo'        => ['Tarea' => 'generacion', 'EstadoDescarga' => 3],
+                    'whisper-base'     => ['Tarea' => 'stt', 'EstadoDescarga' => 3]][$clave] ?? null;
+        };
+        $pm = function (array $p) use ($catalogo) { return SystemConfigService::prepareAsistenteIA($p, $catalogo); };
+        $this->addCase($results, 'asistenteia_modo_invalido',
+            $pm(['AsistenteIA_Modo' => '0']) !== null && $pm(['AsistenteIA_Modo' => '4']) !== null && $pm(['AsistenteIA_Modo' => 'x']) !== null && $pm(['AsistenteIA_Modo' => ['2']]) !== null,
+            'Modo fuera de 1..3 o no entero debe rechazarse');
+        $this->addCase($results, 'asistenteia_modo_modelo_formato',
+            $pm(['AsistenteIA_ModeloLocal' => '']) !== null && $pm(['AsistenteIA_ModeloLocal' => str_repeat('a', 49)]) !== null
+            && $pm(['AsistenteIA_ModeloLocal' => '../x']) !== null && $pm(['AsistenteIA_ModeloLocal' => 'a b']) !== null
+            && $pm(['AsistenteIA_ModeloLocal' => '.oculto']) !== null
+            && $pm(['AsistenteIA_Modo' => '1', 'AsistenteIA_ModeloLocal' => '']) !== null
+            && $pm(['AsistenteIA_Modo' => '1', 'AsistenteIA_ModeloLocal' => '.oculto']) !== null
+            && $pm(['AsistenteIA_Modo' => '1', 'AsistenteIA_ModeloLocal' => 'llm-qwen2.5-0.5b']) === null,
+            'ModeloLocal vacio, largo, con caracteres fuera de la regex debe rechazarse; el valor por defecto se acepta');
+        // Campo suelto: se exigen ambos; ninguno = no se valida (el formulario actual no los envia)
+        $this->addCase($results, 'asistenteia_modo_campo_suelto',
+            $pm(['AsistenteIA_Modo' => '1']) !== null && $pm(['AsistenteIA_ModeloLocal' => 'llm-qwen2.5-0.5b']) !== null
+            && $pm(['AsistenteIA_Modo' => '', 'AsistenteIA_ModeloLocal' => 'llm-qwen2.5-0.5b']) !== null
+            && str_contains((string) $pm(['AsistenteIA_Modo' => '1']), 'AsistenteIA_ModeloLocal')
+            && str_contains((string) $pm(['AsistenteIA_ModeloLocal' => 'x']), 'AsistenteIA_Modo'),
+            'Modo o ModeloLocal sin el otro debe rechazarse con mensaje que nombre el campo que falta');
+        $this->addCase($results, 'asistenteia_modo_ninguno_ok',
+            $pm(['AsistenteIA_Uso' => '1']) === null && $pm([]) === null && $pm(['AsistenteIA_Modo' => '', 'Sistema_Nombre' => 'X']) === null,
+            'Sin Modo ni ModeloLocal en el POST no se rechaza (el formulario actual no los envia)');
+        $consultas = 0;
+        $r1 = $pm(['AsistenteIA_Modo' => '1', 'AsistenteIA_ModeloLocal' => 'no-existe']);
+        $this->addCase($results, 'asistenteia_modo_1_sin_catalogo', $r1 === null && $consultas === 0,
+            'Modo 1 solo valida formato y no consulta el catalogo');
+        $this->addCase($results, 'asistenteia_modo_catalogo',
+            $pm(['AsistenteIA_Modo' => '2', 'AsistenteIA_ModeloLocal' => 'no-existe']) !== null
+            && $pm(['AsistenteIA_Modo' => '3', 'AsistenteIA_ModeloLocal' => 'no-existe']) !== null
+            && $pm(['AsistenteIA_Modo' => '2', 'AsistenteIA_ModeloLocal' => 'whisper-base']) !== null
+            && $pm(['AsistenteIA_Modo' => '3', 'AsistenteIA_ModeloLocal' => 'whisper-base']) !== null,
+            'Modo 2/3 con Clave inexistente o de otra tarea debe rechazarse');
+        $this->addCase($results, 'asistenteia_modo_2_instalado',
+            $pm(['AsistenteIA_Modo' => '2', 'AsistenteIA_ModeloLocal' => 'llm-qwen2.5-0.5b']) !== null
+            && $pm(['AsistenteIA_Modo' => '2', 'AsistenteIA_ModeloLocal' => 'llm-listo']) === null,
+            'Modo 2 con el modelo sin descargar se rechaza; instalado se acepta');
+        $this->addCase($results, 'asistenteia_modo_3_no_descargado',
+            $pm(['AsistenteIA_Modo' => '3', 'AsistenteIA_ModeloLocal' => 'llm-qwen2.5-0.5b']) === null,
+            'Modo 3 acepta guardar un modelo aun no descargado');
+
+        /*====================================*/
+        // pack: lista blanca, tipos, vacios, ASCII
+        /*====================================*/
+        $packed = json_decode(SystemConfigService::pack([
+            'Config_IA_ApiKey'      => '  nueva ',
+            'KanbanTareasUsoTareas' => '1',
+            'Config_IA_Uso'         => '',
+            'Config_WhatsappToken'  => '',
+            'Config_Principal_Widgets' => '[]',
+            'idSistema'             => '1',
+            'Sistema_Nombre'        => 'X',
+        ], '{"Config_IA_Uso":2,"Config_WhatsappToken":"tk","maquinasListadoBackups":2}'), true);
+        $this->addCase($results, 'pack_resultado',
+            $packed === ['Config_IA_Uso' => 2, 'Config_WhatsappToken' => '', 'maquinasListadoBackups' => 2,
+                         'Config_IA_apiKey' => 'nueva', 'KanbanTareasUsoTareas' => 1],
+            'pack() debe: aplicar alias, castear enteros, ignorar enteros vacios, guardar textos vacios, conservar claves no enviadas y descartar claves ajenas');
+        $this->addCase($results, 'pack_ascii',
+            preg_match('/^[\x20-\x7e]*$/', SystemConfigService::pack(['Config_IA_Name' => "A\xc3\xb1o"], null)) === 1,
+            'pack() debe escapar a ASCII (la tabla es latin1)');
+        $this->addCase($results, 'pack_vacio_objeto', SystemConfigService::pack([], null) === '{}',
+            'pack() sin datos debe devolver el objeto vacio {}');
+
+        return $results;
+    }
+
+    /*******************************************************************/
     private function widgetsDescubiertos(): array{
         $item = static function (string $nombre): array {
             return ['key' => $nombre, 'Nombre' => $nombre, 'Ruta' => 'ruta/'.$nombre, 'Permiso' => $nombre];
@@ -680,8 +863,12 @@ class coreSistemaTesting extends ControllerBase {
             && str_contains($update, "'Base64'        => true"),
             'Update() no declara la subida del logo (prefijo LogoSis_, tipo image, 10 MB, Base64)');
         $this->addCase($results, 'update_parametros_preparados',
-            substr_count($update, "'params'") === 2 && !preg_match('/\.\s*\$_(POST|GET|REQUEST)/', $update),
-            'las consultas de comuna y ciudad deben usar parametros preparados');
+            substr_count($update, "'params'") === 3 && !preg_match('/\.\s*\$_(POST|GET|REQUEST)/', $update),
+            'las consultas de comuna, ciudad y Config_Opciones deben usar parametros preparados');
+        $this->addCase($results, 'update_config_opciones_bloqueo_y_pack',
+            $this->enOrden($update, ['lockRowsForUpdate(\'core_sistemas\'', 'SystemConfigService::pack($_POST', "'data'      => 'idSistema,Sistema_Nombre,"])
+            && str_contains($update, 'Config_Opciones,'),
+            'Update() debe bloquear la fila, empaquetar las opciones con SystemConfigService::pack y escribir la columna Config_Opciones');
         $this->addCase($results, 'update_geolocalizacion',
             str_contains($update, 'new FunctionsLocation') && str_contains($update, 'geocodeAddress($Ubicacion)')
             && str_contains($update, "', Chile'"),
@@ -1886,8 +2073,8 @@ class coreSistemaTesting extends ControllerBase {
             'el controlador no usa parametros preparados');
         $this->addCase($results, 'controlador_where_con_marcador',
             substr_count($controlador, "'where'   => 'idSistema = ?'") + substr_count($controlador, "'where'   => 'core_sistemas.idSistema = ?'")
-            + substr_count($controlador, "'where'   => 'idComuna = ?'") + substr_count($controlador, "'where'   => 'idCiudad = ?'") === 4,
-            'las 4 consultas con filtro deben usar marcadores ? en el WHERE');
+            + substr_count($controlador, "'where'   => 'idComuna = ?'") + substr_count($controlador, "'where'   => 'idCiudad = ?'") === 5,
+            'las 5 consultas con filtro deben usar marcadores ? en el WHERE');
         $this->addCase($results, 'controlador_sin_eval', !preg_match('/\b(eval|system|shell_exec|passthru|exec|unserialize)\s*\(/', $controlador),
             'el controlador ejecuta codigo dinamico o deserializa datos');
         $this->addCase($results, 'controlador_sin_superglobal_files', !str_contains($controlador, '$_FILES'),
@@ -1897,6 +2084,24 @@ class coreSistemaTesting extends ControllerBase {
         // Retorno los datos
         return $results;
 
+    }
+
+    /*******************************************************************/
+    // Catalogo de LLM locales publicado a la vista de Opciones (TASK-037.23 y 037.24), por lectura de fuente
+    /*******************************************************************/
+    public function catalogoModelosLocalesVistaTest(){
+        $results = [];
+        $ctrls = [
+            'coreSistema'     => $this->fuenteControlador(),
+            'sistemaOpciones' => $this->codigoFuente($this->rutaModulo('../../root_plataforma/controller/sistemaOpciones.php')),
+        ];
+        foreach ($ctrls as $nombre => $src) {
+            $this->addCase($results, 'catalogo_llm_publicado_'.$nombre,
+                $src !== '' && str_contains($src, 'InternalFunctionsAsistenteIAModelos::listGeneracion()') && str_contains($src, "['arrAsistenteModelosLocales'] = \$arrModelosLocales")
+                && str_contains($src, 'if ($arrModelosLocales) {') && strpos($src, 'listGeneracion()') > strpos($src, "\$f3->data = ["),
+                $nombre.' debe publicar arrAsistenteModelosLocales con listGeneracion() solo si hay catalogo (sin catalogo la vista conserva su lista por defecto)');
+        }
+        return $results;
     }
 
 }

@@ -1492,6 +1492,29 @@ class vehiculosListadoTesting extends ControllerBase {
     }
 
     /*******************************************************************/
+    // Cableado estatico de GeoComuna (ficha: comuna de la ultima posicion)
+    /*******************************************************************/
+    public function geoComunaTest(){
+        $results = [];
+
+        $fuente = $this->fuenteControlador();
+        $pos    = strpos($fuente, 'function ResumenUpdate');
+        $cuerpo = $pos === false ? '' : substr($fuente, $pos);
+        $sig    = preg_match('/\n    (public|private|protected) function /', $cuerpo, $mm, PREG_OFFSET_CAPTURE, 30) === 1 ? $mm[0][1] : strlen($cuerpo);
+        $cuerpo = substr($cuerpo, 0, $sig);
+
+        $this->addCase($results, 'resumen_update_define_geocomuna', str_contains($cuerpo, "'GeoComuna'"), 'ResumenUpdate no define la clave GeoComuna');
+        $this->addCase($results, 'resumen_update_usa_comuna_por_coordenadas', str_contains($cuerpo, 'comunaPorCoordenadas('), 'ResumenUpdate no llama a comunaPorCoordenadas');
+
+        $vista = $this->codigoFuente($this->rutaModulo('../views/'.self::CONTROLADOR.'-Resumen-Update.php'));
+        $this->addCase($results, 'vista_usa_geocomuna', str_contains($vista, "['GeoComuna']"), 'La vista Resumen-Update no usa GeoComuna');
+        $this->addCase($results, 'vista_escapa_geocomuna', substr_count($vista, 'htmlspecialchars(') >= 2, 'La vista no escapa comuna y region');
+
+        return $results;
+
+    }
+
+    /*******************************************************************/
     // Niveles (idLevelLimit) de las rutas GET listAll y updateList de un controlador,
     // leidos del fuente del instalador. Formato: [ruta base => ['listAll' => n, 'updateList' => n]]
     /*******************************************************************/
