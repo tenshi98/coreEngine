@@ -334,7 +334,7 @@ class ControllerBase {
      *  $query = [
      *      'data'      => 'idReserva,idRecurso',
      *      'required'  => 'idReserva,idRecurso',
-     *      'table'     => 'reservas_listado_recursos',
+     *      'table'     => 'reservas_espacios_listado_recursos',
      *      'rows'      => [
      *          ['idReserva' => 10, 'idRecurso' => 3],
      *          ['idReserva' => 10, 'idRecurso' => 7],
@@ -728,162 +728,6 @@ class ControllerBase {
 
     /************************************************************************************************************/
     /**
-     * Crea una nueva tabla en la base de datos utilizando el motor InnoDB.
-     *
-	 * @example
-	 * ```php
-	 *  //Se estructura la tabla
-     *  $arrTables[] = [
-     *      'table'      => 'bodegas_listado',
-     *      'data'       => '`idBodegas` int(10) unsigned NOT NULL AUTO_INCREMENT,`idEstado` int(10) unsigned NOT NULL,`Nombre` varchar(255) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL,`idCiudad` int(10) unsigned NULL DEFAULT NULL,`idComuna` int(10) unsigned NULL DEFAULT NULL,`Direccion` varchar(255) CHARACTER SET latin1 COLLATE latin1_swedish_ci NULL DEFAULT NULL,`Direccion_img` varchar(255) CHARACTER SET latin1 COLLATE latin1_swedish_ci NULL DEFAULT NULL',
-     *      'primaryKey' => 'idBodegas',
-     *      'comentario' => 'Creado desde el Instalador',
-     *  ];
-     *  $arrTables[] = [
-     *      'table'      => 'bodegas_listado_observaciones',
-     *      'data'       => '`idObservaciones` int(10) unsigned NOT NULL AUTO_INCREMENT,`idBodegas` int(10) unsigned NOT NULL,`Observacion` text CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL,`FechaCreacion` date NOT NULL',
-     *      'primaryKey' => 'idObservaciones',
-     *      'comentario' => 'Creado desde el Instalador',
-     *  ];
-     *  // Verifico si existe
-     *  if($arrTables){
-     *      // Recorro
-     *      foreach ($arrTables as $table) {
-     *          // Se genera la query
-     *          $xParams  = ['query' => $table];
-     *          $this->Base_createTable($xParams);
-     *      }
-     *  }
-	 * ```
-	 *
-     */
-    protected function Base_createTable(array &$params){
-
-        /**********************     Valores     **********************/
-        // Extraer parámetros con valores por defecto
-        $query     = $params['query'] ?? '';
-        $showQuery = $params['showQuery'] ?? false;
-        $DBConn    = $params['newBDConn'] ?? $this->DBConn;
-
-        /**********************  Retorno datos  **********************/
-        //devuelvo resultados
-        return $this->queryBuilder->queryCreateTable($query, $DBConn, $showQuery);
-    }
-
-    /************************************************************************************************************/
-    /**
-     * Elimina de forma permanente una tabla de la base de datos.
-     *
-	 * @example
-	 * ```php
-	 *  // Se listan las tablas
-     *  $arrTableDel  = array();
-     *  $arrTableDel[] = ['table' => 'bodegas_listado'];
-     *  $arrTableDel[] = ['table' => 'bodegas_listado_observaciones'];
-     *  $arrTableDel[] = ['table' => 'bodegas_movimientos'];
-     *  $arrTableDel[] = ['table' => 'bodegas_movimientos_productos'];
-     *  $arrTableDel[] = ['table' => 'bodegas_productos_stocks'];
-     *
-     *   // Verifico si existe
-     *   if (!empty($arrTableDel)) {
-     *      // Recorro
-     *      foreach ($arrTableDel as $tblDel) {
-     *          // Se ejecuta la query
-     *          $xParams  = ['query' => $tblDel];
-     *          $this->Base_dropTable($xParams);
-     *      }
-     *  }
-	 * ```
-	 *
-     */
-    protected function Base_dropTable(array &$params){
-
-        /**********************     Valores     **********************/
-        // Extraer parámetros con valores por defecto
-        $query     = $params['query'] ?? '';
-        $showQuery = $params['showQuery'] ?? false;
-        $DBConn    = $params['newBDConn'] ?? $this->DBConn;
-
-        /**********************  Retorno datos  **********************/
-        //devuelvo resultados
-        return $this->queryBuilder->queryDropTable($query, $DBConn, $showQuery);
-    }
-
-    /************************************************************************************************************/
-    /**
-     * Crea una nueva base de datos en el servidor de base de datos especificado.
-     *
-	 * @example
-	 * ```php
-	 *  // Se generan los datos de conexión
-     *  $query = [
-     *      'dbName' => $DBName,
-     *  ];
-     *  $newBDConn = [
-     *      'HOSTNAME' => $Host,
-     *      'USERNAME' => $Admin_Usuario,
-     *      'PASSWORD' => $Admin_Password,
-     *      'PORT'     => $Port,
-     *      'CHARSET'  => $Charset,
-     *  ];
-     *  //Se genera el array con datos
-     *  $xParams  = ['query' => $query, 'newBDConn' => $newBDConn];
-     *  // Ejecuto la query
-     *  $CreateDB = $this->Base_createDatabase($xParams);
-	 * ```
-	 *
-     */
-    protected function Base_createDatabase(array &$params){
-
-        /**********************     Valores     **********************/
-        // Extraer parámetros con valores por defecto
-        $query     = $params['query'] ?? '';
-        $showQuery = $params['showQuery'] ?? false;
-        $DBConn    = $params['newBDConn'] ?? $this->DBConn;
-
-        /**********************  Retorno datos  **********************/
-        //devuelvo resultados
-        return $this->queryBuilder->createDatabase($query, $DBConn, $showQuery);
-    }
-
-    /************************************************************************************************************/
-    /**
-     * Procesa y ejecuta el contenido de un archivo SQL externo en la base de datos.
-     *
-	 * @example
-	 * ```php
-	 *  // Se generan los datos de conexión
-     *  $BD_Data = [
-     *      'HOSTNAME' => $Host,
-     *      'USERNAME' => $Admin_Usuario,
-     *      'PASSWORD' => $Admin_Password,
-     *      'PORT'     => $Port,
-     *      'CHARSET'  => $Charset,
-     *      'DATABASE' => $DBName,
-     *  ];
-     *  //Se genera conexion a la base de datos utilizando la conexion normal
-     *  $newBDConn = Database::getSQLConnection($BD_Data);
-     *  //Se genera el array con datos
-     *  $xParams  = ['filepath' => $filepath, 'newBDConn' => $newBDConn];
-     *  // Ejecuto la query
-     *  $ExecuteFileSQL = $this->Base_executeFile($xParams);
-	 * ```
-	 *
-     */
-    protected function Base_executeFile(array &$params){
-
-        /**********************     Valores     **********************/
-        // Extraer parámetros con valores por defecto
-        $filepath  = $params['filepath'] ?? '';
-        $DBConn    = $params['newBDConn'] ?? $this->DBConn;
-
-        /**********************  Retorno datos  **********************/
-        //devuelvo resultados
-        return $this->queryBuilder->executeFile($filepath, $DBConn);
-    }
-
-    /************************************************************************************************************/
-    /**
      * Gestiona la selección del método de envío de correo electrónico basado en un tipo específico.
      *
      * Esta función actúa como un despachador (dispatcher) que redirige la solicitud de envío
@@ -1265,6 +1109,10 @@ class ControllerBase {
                 case 1:
                     // Recorre los campos configurados para el filtro.
                     foreach ($arrWhere as $field) {
+                        // Filtros: se rechazan arrays (field[]) y valores no enteros
+                        if (isset($_POST[$field]) && (is_array($_POST[$field]) || ($_POST[$field] !== '' && !preg_match('/^[0-9]+$/', (string) $_POST[$field])))) {
+                            Response::error('Filtro inválido', 400);
+                        }
                         // Verifica que el campo tenga un valor no vacío en POST.
                         if (isset($_POST[$field]) && $_POST[$field] !== '') {
                             // Agrega la condición SQL utilizando un parámetro preparado.
@@ -1278,6 +1126,10 @@ class ControllerBase {
                 case 2:
                     // Recorre los campos configurados para la búsqueda.
                     foreach ($arrWhere as $field) {
+                        // Filtros: se rechazan arrays (campo[]) y valores fuera de formato
+                        if (isset($_POST[$field]) && is_array($_POST[$field])) {
+                            Response::error('Filtro inválido', 400);
+                        }
                         // Verifica que el campo tenga un valor no vacío en POST.
                         if (isset($_POST[$field]) && $_POST[$field] !== '') {
                             // Agrega comodines al valor para realizar una coincidencia parcial.
@@ -1293,6 +1145,10 @@ class ControllerBase {
                     foreach ($arrWhere as $field) {
                         // Descompone la configuración en campo, parámetro inicial y parámetro final.
                         $arrData = $this->CommonData->parseDataSeparator($field);
+                        // Filtros: se rechazan arrays (campo[]) y valores fuera de formato
+                        if (isset($_POST[$arrData[1]], $_POST[$arrData[2]]) && (is_array($_POST[$arrData[1]]) || is_array($_POST[$arrData[2]]))) {
+                            Response::error('Filtro inválido', 400);
+                        }
                         // Verifica que ambos extremos del rango tengan valores en POST.
                         if (isset($_POST[$arrData[1]],$_POST[$arrData[2]]) && $_POST[$arrData[1]] !== '' && $_POST[$arrData[2]] !== '') {
                             // Agrega la condición BETWEEN con dos parámetros preparados.
