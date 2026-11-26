@@ -588,7 +588,6 @@ class bodegasInstaller extends ControllerInstaller {
             'ALTER TABLE bodegas_zonas ADD INDEX IF NOT EXISTS idx_bzonas_tipo (idZonaTipo),ADD INDEX IF NOT EXISTS idx_bzonas_estado (idEstado),ADD UNIQUE INDEX IF NOT EXISTS uk_bzonas_bodega_nombre (idBodegas, Nombre);',
             'ALTER TABLE bodegas_pasillos ADD INDEX IF NOT EXISTS idx_bpasillos_bodega (idBodegas),ADD INDEX IF NOT EXISTS idx_bpasillos_estado (idEstado),ADD UNIQUE INDEX IF NOT EXISTS uk_bpasillos_zona_nombre (idZona, Nombre);',
             'ALTER TABLE bodegas_racks ADD INDEX IF NOT EXISTS idx_bracks_bodega (idBodegas),ADD INDEX IF NOT EXISTS idx_bracks_estado (idEstado),ADD UNIQUE INDEX IF NOT EXISTS uk_bracks_pasillo_nombre (idPasillo, Nombre);',
-            'ALTER TABLE bodegas_racks ADD COLUMN IF NOT EXISTS idRackEnfrentado int(10) unsigned NULL DEFAULT NULL AFTER idEstado,ADD INDEX IF NOT EXISTS idx_bracks_enfrentado (idRackEnfrentado);',
             'ALTER TABLE bodegas_niveles ADD INDEX IF NOT EXISTS idx_bniveles_bodega (idBodegas),ADD UNIQUE INDEX IF NOT EXISTS uk_bniveles_rack_nivel (idRack, Nivel);',
             'ALTER TABLE bodegas_posiciones ADD INDEX IF NOT EXISTS idx_bposiciones_estado (idEstadoPosicion),ADD INDEX IF NOT EXISTS idx_bposiciones_bodega_estado (idBodegas, idEstadoPosicion),ADD UNIQUE INDEX IF NOT EXISTS uk_bposiciones_bodega_codigo (idBodegas, Codigo),ADD UNIQUE INDEX IF NOT EXISTS uk_bposiciones_nivel_numero (idNivel, Numero);',
             'ALTER TABLE bodegas_zonas_tipos ADD UNIQUE INDEX IF NOT EXISTS uk_bzonatipos_nombre (Nombre);',
