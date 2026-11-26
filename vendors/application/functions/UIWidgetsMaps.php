@@ -1717,4 +1717,163 @@ class UIWidgetsMaps {
         return str_replace(["\r", "\n"], ' ', $escapeado);
     }
 
+    /*******************************************************************************************************************/
+    /*                                      Mapas geográficos de Chile (coropleta / selector)                          */
+    /*******************************************************************************************************************/
+
+    /**
+     * Valida y sanea las opciones de los helpers geográficos.
+     *
+     * Con opciones inválidas imprime alertPostData y hace exit.
+     *
+     * @param array $Options Opciones recibidas por el helper.
+     * @param bool  $picker  true si se normaliza para el selector por clic.
+     *
+     * @return array Opciones saneadas listas para json_encode.
+     */
+    private function _geoNormalizar(array $Options, bool $picker): array {
+
+        /**********************  BASE  **********************/
+        $BASE = $Options['BASE'] ?? '';
+        if (!is_string($BASE) || trim($BASE) === '' || !preg_match('#^(https?://|/)#i', trim($BASE))) {
+            echo $this->Alertas->alertPostData(4, 4, 'exclamation-circle', 1, 'No ha ingresado una BASE valida para el mapa.'); exit;
+        }
+        $BASE = rtrim(trim($BASE), '/');
+
+        /**********************  Textos y whitelists  **********************/
+        $nivel = $Options['nivel'] ?? 'regiones';
+        if (!is_string($nivel) || !in_array($nivel, ['comunas', 'regiones'], true)) {
+            echo $this->Alertas->alertPostData(4, 4, 'exclamation-circle', 1, 'El nivel del mapa no es valido.'); exit;
+        }
+        $ID_Map = $Options['ID_Map'] ?? ('div_map_'.uniqid());
+        if (!is_string($ID_Map) || !preg_match('/^[A-Za-z0-9_-]+$/', $ID_Map)) {
+            echo $this->Alertas->alertPostData(4, 4, 'exclamation-circle', 1, 'El ID del mapa no es valido.'); exit;
+        }
+        $onClick = $Options['onClick'] ?? '';
+        if (!is_string($onClick) || ($onClick !== '' && !preg_match('/^[A-Za-z_$][A-Za-z0-9_$]*$/', $onClick))) {
+            echo $this->Alertas->alertPostData(4, 4, 'exclamation-circle', 1, 'La funcion onClick no es valida.'); exit;
+        }
+        $filtroRegion = $Options['filtroRegion'] ?? '';
+        if (is_int($filtroRegion)) { $filtroRegion = sprintf('%02d', $filtroRegion); }
+        if (!is_string($filtroRegion) || ($filtroRegion !== '' && !preg_match('/^[0-9]{2}$/', $filtroRegion))) {
+            echo $this->Alertas->alertPostData(4, 4, 'exclamation-circle', 1, 'El filtro de region no es valido.'); exit;
+        }
+        $altura = (int)($Options['altura'] ?? 500);
+        if ($altura < 200 || $altura > 1200) { $altura = 500; }
+
+        /**********************  arrData: {cut: valor}  **********************/
+        $arrData = [];
+        if (isset($Options['arrData']) && is_array($Options['arrData'])) {
+            foreach ($Options['arrData'] as $cut => $valor) {
+                $cut = (string)$cut;
+                if (preg_match('/^[0-9]{2,5}$/', $cut) && is_numeric($valor) && is_finite((float)$valor)) {
+                    $arrData[$cut] = $valor + 0;
+                }
+            }
+        }
+
+        $out = [
+            'ID_Map'       => $ID_Map,
+            'base'         => $BASE,
+            'nivel'        => $nivel,
+            'arrData'      => (object)$arrData,
+            'titulo'       => (string)($Options['titulo'] ?? ''),
+            'unidad'       => (string)($Options['unidad'] ?? ''),
+            'filtroRegion' => $filtroRegion,
+            'onClick'      => $onClick,
+            'seleccionable'=> !empty($Options['seleccionable']),
+            'attribution'  => htmlspecialchars((string)($Options['attribution'] ?? '&copy; Fuente: BCN'), ENT_QUOTES, 'UTF-8', false),
+            'altura'       => $altura,
+        ];
+
+        /**********************  Solo picker  **********************/
+        if ($picker) {
+            foreach (['inputCut', 'selectCiudad', 'selectComuna'] as $k) {
+                $v = $Options[$k] ?? '';
+                if (is_string($v)) { $v = ltrim($v, '#'); }
+                if (!is_string($v) || !preg_match('/^[A-Za-z0-9_-]*$/', $v)) {
+                    echo $this->Alertas->alertPostData(4, 4, 'exclamation-circle', 1, 'El campo '.htmlspecialchars($k, ENT_QUOTES, 'UTF-8').' no es valido.'); exit;
+                }
+                $out[$k] = $v;
+            }
+            $arrCutMap = [];
+            if (isset($Options['arrCutMap']) && is_array($Options['arrCutMap'])) {
+                foreach ($Options['arrCutMap'] as $k => $fila) {
+                    // Acepta filas [cut, idCiudad, idComuna] o {cut: [idCiudad, idComuna]}
+                    if (is_array($fila) && count($fila) >= 3 && isset($fila[0], $fila[1], $fila[2])) {
+                        $cut = (string)$fila[0]; $c = $fila[1]; $m = $fila[2];
+                    } elseif (is_array($fila) && count($fila) >= 2) {
+                        $f = array_values($fila); $cut = (string)$k; $c = $f[0]; $m = $f[1];
+                    } else { continue; }
+                    if (preg_match('/^[0-9]{2,5}$/', $cut) && is_numeric($c) && is_numeric($m)) {
+                        $arrCutMap[] = [$cut, (int)$c, (int)$m];
+                    }
+                }
+            }
+            $out['arrCutMap']    = $arrCutMap;
+            $out['valorInicial'] = preg_match('/^[0-9]{2,5}$/', (string)($Options['valorInicial'] ?? '')) ? (string)$Options['valorInicial'] : '';
+        }
+
+        return $out;
+    }
+
+    /**
+     * Devuelve el <script> loader de geo-choropleth.js (una sola descarga por página).
+     *
+     * @param string $BASE BASE ya saneada por _geoNormalizar.
+     *
+     * @return string Bloque <script> que define window.__GeoLoader (promesa).
+     */
+    private function _geoLoaderScript(string $BASE): string {
+        $src = json_encode(rtrim($BASE, '/').'/vendor/geo/geo-choropleth.js', JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_UNESCAPED_SLASHES);
+        return '<script>
+        window.__GeoLoader = window.__GeoLoader || new Promise(function (resolve, reject) {
+            if (window.GeoChoropleth) { resolve(window.GeoChoropleth); return; }
+            var s = document.createElement("script");
+            s.src = '.$src.';
+            s.onload = function () { resolve(window.GeoChoropleth); };
+            s.onerror = function () { window.__GeoLoader = null; reject(new Error("No se pudo cargar geo-choropleth.js")); };
+            document.head.appendChild(s);
+        });
+        </script>';
+    }
+
+    /**
+     * Imprime el div, el loader y la llamada GeoChoropleth.<metodo>(opciones).
+     *
+     * @param array  $o      Opciones saneadas.
+     * @param string $metodo 'mount' o 'picker'.
+     */
+    private function _geoEmitir(array $o, string $metodo): void {
+        $json = json_encode($o, JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_UNESCAPED_UNICODE);
+        echo '<div id="'.htmlspecialchars($o['ID_Map'], ENT_QUOTES, 'UTF-8').'" style="width:100%;height:'.(int)$o['altura'].'px"></div>';
+        echo $this->_geoLoaderScript($o['base']);
+        echo '<script>window.__GeoLoader.then(function (GeoChoropleth) { GeoChoropleth.'.$metodo.'('.$json.'); });</script>';
+    }
+
+    /**
+     * Coropleta de Chile (regiones o comunas) con datos por CUT.
+     *
+     * @param array $Options BASE, nivel, ID_Map, filtroRegion, arrData {cut: valor}, titulo, unidad,
+     *                       onClick, seleccionable, attribution, altura.
+     *
+     * @example
+     * ```php
+     * $UIWidgetsMaps->leaFletMap_geo_choropleth(['BASE' => BASE_URL, 'nivel' => 'regiones', 'arrData' => ['13' => 10]]);
+     * ```
+     */
+    public function leaFletMap_geo_choropleth(array $Options): void {
+        $this->_geoEmitir($this->_geoNormalizar($Options, false), 'mount');
+    }
+
+    /**
+     * Selector por clic de región/comuna que rellena inputCut y los selects de ciudad/comuna.
+     *
+     * @param array $Options BASE, nivel, ID_Map, filtroRegion, inputCut, selectCiudad, selectComuna,
+     *                       arrCutMap [[cut, idCiudad, idComuna]], valorInicial.
+     */
+    public function leaFletMap_geo_picker(array $Options): void {
+        $this->_geoEmitir($this->_geoNormalizar($Options, true), 'picker');
+    }
+
 }
