@@ -554,7 +554,7 @@ class QueryBuilder{
      * $query = [
      *   'data'      => 'idReserva,idRecurso',
      *   'required'  => 'idReserva,idRecurso',
-     *   'table'     => 'reservas_listado_recursos',
+     *   'table'     => 'reservas_espacios_listado_recursos',
      *   'rows'      => [
      *     ['idReserva' => 10, 'idRecurso' => 3],
      *     ['idReserva' => 10, 'idRecurso' => 7],
