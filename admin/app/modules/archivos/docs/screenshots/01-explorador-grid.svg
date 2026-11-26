@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450" role="img" aria-labelledby="titulo">
+  <title id="titulo">Explorador de archivos — vista de cuadrícula</title>
+  <rect x="0" y="0" width="800" height="450" fill="#f7f8fa"/>
+  <rect x="16" y="16" width="768" height="418" fill="none" stroke="#9aa4b2" stroke-width="2" stroke-dasharray="8 6"/>
+  <text x="400" y="178" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="34" font-weight="700" fill="#334155">CAPTURA PENDIENTE</text>
+  <text x="400" y="232" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#475569">Explorador de archivos — vista de cuadrícula</text>
+  <text x="400" y="280" text-anchor="middle" font-family="monospace" font-size="16" fill="#64748b">01-explorador-grid.svg</text>
+  <text x="400" y="320" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#94a3b8">Reemplazar por captura real</text>
+</svg>
