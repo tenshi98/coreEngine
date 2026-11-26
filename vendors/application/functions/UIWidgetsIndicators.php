@@ -68,8 +68,8 @@ class UIWidgetsIndicators {
 
 		/************************************/
 		//Se obtienen los datos
-		$ServerWeb = new FunctionsServerWeb();
-		$XMLData   = $ServerWeb->getDataSIIindicadores('https://zeus.sii.cl/admin/rss/sii_ind_rss.xml');
+		$ExternalData = new FunctionsExternalData();
+		$XMLData      = $ExternalData->getDataSIIindicadores();
 
 		/************************************/
 		//Se verifica la recepcion de datos
