@@ -1088,7 +1088,8 @@ class entidadesListado extends ControllerBase {
                 core_tipos_entidad.Nombre AS Tipo,
                 core_tipos_entidades.Nombre AS TipoEntidad,
                 core_ubicacion_ciudad.Nombre AS Ciudad,
-                core_ubicacion_comunas.Nombre AS Comuna',
+                core_ubicacion_comunas.Nombre AS Comuna,
+                core_ubicacion_comunas.CodCUT AS ComunaCodCUT',
             'table'   => 'entidades_listado',
             'join'    => '
                 LEFT JOIN core_estados             ON core_estados.idEstado               = entidades_listado.idEstado
@@ -1116,6 +1117,16 @@ class entidadesListado extends ControllerBase {
         if ($rowData['status'] === true) {
 
             /************************************/
+            // Comuna sugerida por coordenadas (aviso no bloqueante, sin geocodificacion externa)
+            $geoSugerencia = null;
+            $geoLat = $rowData['data']['Latitud']  ?? null;
+            $geoLng = $rowData['data']['Longitud'] ?? null;
+            if (is_numeric($geoLat) && is_numeric($geoLng) && (float)$geoLat != 0 && (float)$geoLng != 0) {
+                $fncGeo        = new FunctionsLocation;
+                $geoSugerencia = $fncGeo->comunaPorCoordenadas($geoLat, $geoLng);
+            }
+
+            /************************************/
             // Datos enviados a la pagina
             $f3->data = [
                 /*===========  Datos del usuario ===========*/
@@ -1129,6 +1140,7 @@ class entidadesListado extends ControllerBase {
                 'Fnc_WidgetsMaps'      => new UIWidgetsMaps(),
                 /*=========== Datos Consultados ===========*/
                 'rowData'          => $rowData['data'],
+                'GeoSugerencia'    => $geoSugerencia,
             ];
 
             /************************************/

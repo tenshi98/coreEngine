@@ -53,6 +53,21 @@
                 }
             echo '</div>';
         } ?>
+        <?php
+        // CU-10: comuna donde cae la coordenada + aviso no bloqueante si difiere de la registrada
+        $geoCut    = isset($data['GeoSugerencia']['cut']) ? (string)$data['GeoSugerencia']['cut'] : '';
+        $geoNombre = isset($data['GeoSugerencia']['comuna']) ? (string)$data['GeoSugerencia']['comuna'] : '';
+        $rowCut    = isset($data['rowData']['ComunaCodCUT']) ? (string)$data['rowData']['ComunaCodCUT'] : '';
+        $rowNombre = isset($data['rowData']['Comuna']) ? (string)$data['rowData']['Comuna'] : '';
+        if ($geoCut !== '') { ?>
+            <p class="mt-2 mb-1 small"><i class="bi bi-geo-alt"></i> La coordenada cae en la comuna <?php echo htmlspecialchars($geoNombre, ENT_QUOTES, 'UTF-8'); ?></p>
+            <?php if ($rowCut !== '' && $geoCut !== $rowCut) { ?>
+                <div class="alert alert-warning mt-1 mb-2 small" role="alert">
+                    <i class="bi bi-exclamation-triangle"></i>
+                    No coincide con la comuna registrada (<?php echo htmlspecialchars($rowNombre, ENT_QUOTES, 'UTF-8'); ?>)
+                </div>
+            <?php } ?>
+        <?php } ?>
     </div>
     <div class="col-xs-12 col-sm-12 col-md-7 col-lg-8 col-xl-9 col-xxl-10 record-attachment">
         <?php

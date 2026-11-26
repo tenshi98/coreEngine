@@ -44,6 +44,7 @@ class gestionDocumentosWidgets extends ControllerBase {
         $Data['Menu_Value']  = [
             'Compras'  => ['Ruta' => '../app/modules/facturacion/widgets/widgets-doc-compras.php', 'Permiso' => 'Compras'],
             'Ventas'   => ['Ruta' => '../app/modules/facturacion/widgets/widgets-doc-ventas.php',  'Permiso' => 'Ventas'],
+            'Facturación por comuna' => ['Ruta' => '../app/modules/facturacion/widgets/widgets-doc-comunas.php', 'Permiso' => 'Ventas'],
         ];
 
         // Retorno los datos
@@ -185,6 +186,84 @@ class gestionDocumentosWidgets extends ControllerBase {
         // Si no hay resultados
         } else {
             // Despliegue de errores
+            $this->showError(2, $f3, 'Error en la consulta');
+        }
+    }
+
+    /*******************************************************************/
+    // Facturacion (ventas) agregada por comuna, para la coropleta
+    /*******************************************************************/
+    public function facturacionComunas($f3, $params){
+        // Se llaman los datos
+        $arrMenu  = $f3->get('SESSION.arrMenu');
+        // Variables
+        $MainViewData = [
+            'Count_FacturacionComunas' => 0,
+            'Data_FacturacionComunas'  => '',
+            'Data_SinUbicacion'        => '',
+        ];
+        // Se asignan datos a buscar
+        $menuCounters = [
+            'Gestión Documentos Mercantiles' => [
+                'Ventas' => 'Count_FacturacionComunas',
+            ],
+        ];
+        // Se recorren los permisos y se validan
+        foreach ($menuCounters as $section => $names) {
+            if (!empty($arrMenu[$section])) {
+                foreach ($arrMenu[$section] as $asd) {
+                    if (isset($names[$asd['Nombre']])) {
+                        $MainViewData[$names[$asd['Nombre']]]++;
+                    }
+                }
+            }
+        }
+        // Se hacen las consultas
+        if($MainViewData['Count_FacturacionComunas']!=0){
+            $query = [
+                'data'    => '
+                    core_ubicacion_comunas.CodCUT AS CutComuna,
+                    SUM(facturacion_listado.ValorTotal) AS Total',
+                'table'   => 'facturacion_listado',
+                'join'    => '
+                    JOIN entidades_listado           ON entidades_listado.idEntidad          = facturacion_listado.idEntidad
+                    LEFT JOIN core_ubicacion_comunas ON core_ubicacion_comunas.idComuna      = entidades_listado.idComuna',
+                'where'   => 'facturacion_listado.idTipo = ?',
+                'params'  => [2],
+                'group'   => 'core_ubicacion_comunas.CodCUT',
+                'having'  => '',
+                'order'   => '',
+                'limit'   => ConfigAPP::APP["N_MaxItems"]
+            ];
+            $xParams  = ['query' => $query];
+            $TempData = $this->Base_GetList($xParams);
+            // Se arman los datos [cut => Total] y el total sin ubicacion
+            $arrCut        = [];
+            $SinUbicacion  = 0;
+            if(is_array($TempData['data'])){
+                foreach($TempData['data'] as $fila){
+                    if(empty($fila['CutComuna'])){
+                        $SinUbicacion += (float) $fila['Total'];
+                    }else{
+                        $arrCut[$fila['CutComuna']] = (float) $fila['Total'];
+                    }
+                }
+            }
+            $MainViewData['Data_FacturacionComunas'] = $arrCut;
+            $MainViewData['Data_SinUbicacion']       = $SinUbicacion;
+        }
+        if (is_array($MainViewData)) {
+            $f3->data = [
+                /*===========  Datos del usuario ===========*/
+                'UserData'      => $this->getUserData($f3),
+                /*===========   Funcionalidad   ===========*/
+                'Fnc_DataNumbers'     => $this->DataNumbers,
+                'Fnc_WidgetsMaps'     => new UIWidgetsMaps(),
+                /*=========== Datos Consultados ===========*/
+                'MainViewData'    => $MainViewData,
+            ];
+            $this->showVista(2, $this->returnRutaVista(__DIR__, 'app').'/widgets-doc-comunas-update.php');
+        } else {
             $this->showError(2, $f3, 'Error en la consulta');
         }
     }

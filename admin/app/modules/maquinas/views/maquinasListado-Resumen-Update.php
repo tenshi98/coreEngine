@@ -11,7 +11,56 @@
                     ? $data['UserData']['MainPathUrl'].$data['rowData']['Direccion_img']
                     : $BASE.'/img/picture-img.jpg';
         ?>
-        <img src="<?php echo $UserIMG; ?>" alt="Profile" class="square-rounded-2 square-border-3 w-100">
+        <img src="<?php echo $UserIMG; ?>" alt="Profile" class="square-rounded-2 square-border-3 w-100 mb-2">
+
+        <?php
+        // Ubicacion: solo si hay Latitud y Longitud distintas de 0
+        if(isset($data['rowData']['Latitud'], $data['rowData']['Longitud'])&&$data['rowData']['Latitud']!=='' &&$data['rowData']['Longitud']!==''&&$data['rowData']['Latitud']!='0'&&$data['rowData']['Longitud']!='0'){
+            echo '<div class="square-rounded-2 square-border-3 w-100">';
+                // Valido segun mapa
+                switch ($data['UserData']['Config_motorMap']) {
+                    /********************************/
+                    // Google maps
+                    case 1:
+                        # code...
+                        break;
+                    /********************************/
+                    // leaFlet maps
+                    case 2:
+                        // Variable para los marcadores
+                        $arrMarkers = [
+                            [
+                                $data['rowData']['Latitud'],
+                                $data['rowData']['Longitud'],
+                                'A',
+                                '#81a1c1',
+                                "<i class='bi bi-cursor-fill text-primary'></i>",
+                                '<b>Equipo</b><br>'.htmlspecialchars((string)$data['rowData']['Nombre'], ENT_QUOTES, 'UTF-8')
+                            ],
+                        ];
+                        //se imprime el mapa
+                        $Options = [
+                            'Latitud'      => $data['rowData']['Latitud'],   //Latitud de la ubicacion
+                            'Longitud'     => $data['rowData']['Longitud'],  //Longitud de la ubicacion
+                            'ID_Map'       => 'map_maquina',                 //ID del div donde se dibuja el html
+                            'Zoom'         => 15,                            //Zoom del mapa
+                            'attribution'  => '&copy; Ubicacion',            //Pie de pagina del mapa
+                            'arrMarkers'   => $arrMarkers,                   //array con los marcadores
+                            'defaultLayer' => 'Esri_WorldTopoMap',           //Layer a mostrar en la carga
+                            'ConfMode'     => 3,                             //Modo del mapa
+                        ];
+                        echo $data['Fnc_WidgetsMaps']->leaFletMap_from_gps($Options);
+                        break;
+                }
+            echo '</div>';
+
+            // Comuna de la ubicacion
+            if(!empty($data['GeoComuna']['comuna'])){
+                echo '<p class="small mt-2 mb-0"><i class="bi bi-geo-alt"></i> Comuna de la ubicación: <b>'.htmlspecialchars((string)$data['GeoComuna']['comuna'], ENT_QUOTES, 'UTF-8').'</b> ('.htmlspecialchars((string)($data['GeoComuna']['region'] ?? ''), ENT_QUOTES, 'UTF-8').')</p>';
+            }else{
+                echo '<p class="small mt-2 mb-0 text-muted"><i class="bi bi-geo-alt"></i> Sin comuna</p>';
+            }
+        } ?>
     </div>
     <div class="col-xs-12 col-sm-12 col-md-7 col-lg-8 col-xl-9 col-xxl-10 record-attachment">
         <?php

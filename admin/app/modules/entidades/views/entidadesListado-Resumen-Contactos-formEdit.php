@@ -40,6 +40,17 @@ $DataID = $data['Fnc_Codification']->encryptDecrypt('encrypt', $data['rowData'][
         $data['Fnc_FormInputs']->formInput(['FormType' => 4,  'Placeholder'  => 'Teléfono',          'Name'  => 'Fono2',           'Id' => 'EditContacto_Fono2',           'Value'  => ($data['rowData']['Fono2'] ?? ''),          'Required'  => 1,'Icon' => 'bi bi-telephone-fill']);
         $data['Fnc_FormInputs']->formSelectDepend([           'Placeholder1' => 'Ciudad',            'Name1' => 'idCiudad',        'Id1'=> 'EditContacto_idCiudad',        'Value1' => ($data['rowData']['idCiudad'] ?? ''),       'Required1' => 1,'arrData1' => $data['arrCiudad'],
                                                               'Placeholder2' => 'Comuna',            'Name2' => 'idComuna',        'Id2'=> 'EditContacto_idComuna',        'Value2' => ($data['rowData']['idComuna'] ?? ''),       'Required2' => 1,'arrData2' => $data['arrComuna']]);
+
+        //Selector geografico por clic (rellena los selects de ciudad y comuna)
+        $data['Fnc_WidgetsMaps']->leaFletMap_geo_picker([
+            'BASE'         => $BASE,
+            'ID_Map'       => 'mapEditContacto',
+            'nivel'        => 'comunas',
+            'selectCiudad' => 'EditContacto_idCiudad',
+            'selectComuna' => 'EditContacto_idComuna',
+            'arrCutMap'    => array_map(fn($f) => [$f['cut'], $f['idCiudad'], $f['idComuna']], $data['arrGeoCut']),
+            'valorInicial' => (function($arr, $idComuna){ foreach ($arr as $f) { if ((int)$f['idComuna'] === (int)$idComuna) { return $f['cut']; } } return ''; })($data['arrGeoCut'], $data['rowData']['idComuna'] ?? 0),
+        ]);
         $data['Fnc_FormInputs']->formInput(['FormType' => 1,  'Placeholder'  => 'Dirección',         'Name'  => 'Direccion',       'Id' => 'EditContacto_Direccion',       'Value'  => ($data['rowData']['Direccion'] ?? ''),      'Required'  => 1,'Icon' => 'bi bi-geo-alt-fill']);
         $data['Fnc_FormInputs']->formSelectFilter([           'Placeholder'  => 'Tipo Contacto',     'Name'  => 'idTipoContacto',  'Id' => 'EditContacto_idTipoContacto',  'Value'  => ($data['rowData']['idTipoContacto'] ?? ''), 'Required'  => 2,'arrData' => $data['arrTipoContacto'], 'BASE' => $BASE]);
         //Verifico el tipo de usuario

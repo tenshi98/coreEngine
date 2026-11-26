@@ -69,6 +69,64 @@ $DataID = $data['Fnc_Codification']->encryptDecrypt('encrypt', $data['rowData'][
                                 $data['Fnc_FormInputs']->formInput(['FormType' => 1,  'Placeholder' => 'Identificador',  'Name' => 'CodIdentificador', 'Id' => 'Edit_CodIdentificador',  'Value' => ($data['rowData']['CodIdentificador'] ?? ''), 'Required' => 1,'Icon' => 'ri-barcode-line']);
                                 $data['Fnc_FormInputs']->formTextarea([               'Placeholder' => 'Descripcion',    'Name' => 'Descripcion',      'Id' => 'Edit_Descripcion',       'Value' => ($data['rowData']['Descripcion'] ?? ''),      'Required' => 1]);
 
+                                $data['Fnc_FormInputs']->formTittle(['Tipo' => 4,'Texto' => 'Ubicación', 'Clase' => 'box-title text-color-red-dark']);
+                                $data['Fnc_FormInputs']->formInput(['FormType' => 1,  'Placeholder' => 'Latitud',        'Name' => 'Latitud',          'Id' => 'Edit_Latitud',           'Value' => ($data['rowData']['Latitud'] ?? ''),          'Required' => 1,'Icon' => 'bi bi-geo-alt']);
+                                $data['Fnc_FormInputs']->formInput(['FormType' => 1,  'Placeholder' => 'Longitud',       'Name' => 'Longitud',         'Id' => 'Edit_Longitud',          'Value' => ($data['rowData']['Longitud'] ?? ''),         'Required' => 1,'Icon' => 'bi bi-geo-alt']);
+                                ?>
+                                <div class="square-rounded-2 square-border-3 w-100 mb-3">
+                                    <?php
+                                    $hasGeo = isset($data['rowData']['Latitud'], $data['rowData']['Longitud'])&&$data['rowData']['Latitud']!==''&&$data['rowData']['Longitud']!==''&&$data['rowData']['Latitud']!='0'&&$data['rowData']['Longitud']!='0';
+                                    // Valido segun mapa
+                                    switch ($data['UserData']['Config_motorMap']) {
+                                        /********************************/
+                                        // Google maps
+                                        case 1:
+                                            # code...
+                                            break;
+                                        /********************************/
+                                        // leaFlet maps
+                                        case 2:
+                                            // Marcador solo si hay ubicacion
+                                            $arrMarkers = [];
+                                            if($hasGeo){
+                                                $arrMarkers = [
+                                                    [
+                                                        $data['rowData']['Latitud'],
+                                                        $data['rowData']['Longitud'],
+                                                        'A',
+                                                        '#81a1c1',
+                                                        "<i class='bi bi-cursor-fill text-primary'></i>",
+                                                        '<b>Equipo</b><br>'.htmlspecialchars((string)$data['rowData']['Nombre'], ENT_QUOTES, 'UTF-8')
+                                                    ],
+                                                ];
+                                            }
+                                            $Options = [
+                                                'Latitud'             => $hasGeo ? $data['rowData']['Latitud']  : -33.45,  //Centro de Chile si no hay ubicacion
+                                                'Longitud'            => $hasGeo ? $data['rowData']['Longitud'] : -70.66,
+                                                'ID_Map'              => 'map_maquina_edit',                               //ID del div donde se dibuja el html
+                                                'Zoom'                => $hasGeo ? 16 : 5,                                 //Zoom del mapa
+                                                'attribution'         => '&copy; Ubicacion',                               //Pie de pagina del mapa
+                                                'arrMarkers'          => $arrMarkers,                                      //array con los marcadores
+                                                'defaultLayer'        => 'Esri_WorldTopoMap',                              //Layer a mostrar en la carga
+                                                'ConfMode'            => 4,                                                //Modo del mapa
+                                                'events'              => true,                                             //Marcador al hacer click en el mapa
+                                                'dragabbleMarker'     => true,                                             //Marcadores movibles
+                                                'dragabbleFormItems'  => 'Edit_Latitud,Edit_Longitud',                     //Inputs que se actualizan
+                                            ];
+                                            echo $data['Fnc_WidgetsMaps']->leaFletMap_from_gps($Options);
+                                            break;
+                                    }
+                                    ?>
+                                </div>
+                                <script>
+                                    document.querySelector('button[data-bs-target="#resumen-edit"]').addEventListener('shown.bs.tab', function () {
+                                        setTimeout(function () {
+                                            if (typeof map_maquina_edit !== 'undefined') { map_maquina_edit.invalidateSize(); }
+                                        }, 50);
+                                    });
+                                </script>
+                                <?php
+
                                 $data['Fnc_FormInputs']->formTittle(['Tipo' => 4,'Texto' => 'Administración', 'Clase' => 'box-title text-color-red-dark']);
                                 $data['Fnc_FormInputs']->formSelect([   'Placeholder' => 'Estado',  'Name' => 'idEstado', 'Id' => 'Edit_idEstado', 'Value' => ($data['rowData']['idEstado'] ?? ''),'Required' => 2,'arrData' => $data['arrEstado']]);
 

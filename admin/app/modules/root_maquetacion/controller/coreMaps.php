@@ -9,6 +9,7 @@ class coreMaps extends ControllerBase {
     /*******************************************************************/
     private $controllerName;
     private $WidgetsMaps;
+    private $FormInputs;
 
     /*******************************************************************/
     // Constructor
@@ -21,6 +22,7 @@ class coreMaps extends ControllerBase {
         /*================== Instancias =================*/
         $this->controllerName = 'Empty';
 		$this->WidgetsMaps    = new UIWidgetsMaps();
+		$this->FormInputs     = new UIFormInputs();
         /*========== Datos para la clase padre ==========*/
         parent::__construct($DB_conn_1, $queryBuilder, $checkData);
     }
@@ -72,6 +74,27 @@ class coreMaps extends ControllerBase {
         /************************************/
         // Se instancia la vista
         $this->showVista(1, $this->returnRutaVista(__DIR__, 'app').'/coreMaps-leafletMaps.php');
+    }
+
+    public function leafletChile($f3){
+        //Datos enviados a la pagina
+        $f3->data = [
+            /*=========== Datos de la Pagina ===========*/
+            'PageTitle'       => 'Mapas - Leaflet Chile',
+            'PageDescription' => 'Mapas - Leaflet Chile',
+            'PageAuthor'      => ConfigAPP::SOFTWARE['SoftwareName'],
+            'PageKeywords'    => ConfigAPP::SOFTWARE['SoftwareName'],
+            /*===========   Funcionalidad   ===========*/
+            'Fnc_WidgetsMaps'  => $this->WidgetsMaps,
+            'Fnc_FormInputs'   => $this->FormInputs,
+            /*===========  Datos del usuario ===========*/
+            'UserData'      => $this->getUserData($f3),
+            'UserAccess'    => $this->getArrLevel($f3, $this->controllerName),
+        ];
+
+        /************************************/
+        // Se instancia la vista
+        $this->showVista(1, $this->returnRutaVista(__DIR__, 'app').'/coreMaps-leafletChile.php');
     }
 
 

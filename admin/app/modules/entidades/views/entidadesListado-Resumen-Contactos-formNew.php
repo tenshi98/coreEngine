@@ -40,6 +40,16 @@ $DataID = $data['Fnc_Codification']->encryptDecrypt('encrypt', $data['rowData'][
         $data['Fnc_FormInputs']->formInput(['FormType' => 4,  'Placeholder'  => 'Teléfono',          'Name'  => 'Fono2',           'Id' => 'NewContacto_Fono2',           'Value'  => '','Required'  => 1,'Icon' => 'bi bi-telephone-fill']);
         $data['Fnc_FormInputs']->formSelectDepend([           'Placeholder1' => 'Ciudad',            'Name1' => 'idCiudad',        'Id1'=> 'NewContacto_idCiudad',        'Value1' => '','Required1' => 1,'arrData1' => $data['arrCiudad'],
                                                               'Placeholder2' => 'Comuna',            'Name2' => 'idComuna',        'Id2'=> 'NewContacto_idComuna',        'Value2' => '','Required2' => 1,'arrData2' => $data['arrComuna']]);
+
+        //Selector geografico por clic (rellena los selects de ciudad y comuna)
+        $data['Fnc_WidgetsMaps']->leaFletMap_geo_picker([
+            'BASE'         => $BASE,
+            'ID_Map'       => 'mapNewContacto',
+            'nivel'        => 'comunas',
+            'selectCiudad' => 'NewContacto_idCiudad',
+            'selectComuna' => 'NewContacto_idComuna',
+            'arrCutMap'    => array_map(fn($f) => [$f['cut'], $f['idCiudad'], $f['idComuna']], $data['arrGeoCut']),
+        ]);
         $data['Fnc_FormInputs']->formInput(['FormType' => 1,  'Placeholder'  => 'Dirección',         'Name'  => 'Direccion',       'Id' => 'NewContacto_Direccion',       'Value'  => '','Required'  => 1,'Icon' => 'bi bi-geo-alt-fill']);
         $data['Fnc_FormInputs']->formSelectFilter([           'Placeholder'  => 'Tipo Contacto',     'Name'  => 'idTipoContacto',  'Id' => 'NewContacto_idTipoContacto',  'Value'  => '','Required'  => 2,'arrData' => $data['arrTipoContacto'], 'BASE' => $BASE]);
         //Verifico el tipo de usuario

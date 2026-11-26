@@ -794,6 +794,15 @@ class vehiculosListado extends ControllerBase {
         if ($rowData['status'] === true) {
 
             /************************************/
+            // Comuna de la ultima posicion (solo si ambas son numericas y distintas de 0)
+            $geoLat    = $rowData['data']['Latitud']  ?? null;
+            $geoLng    = $rowData['data']['Longitud'] ?? null;
+            $GeoComuna = null;
+            if (is_numeric($geoLat) && is_numeric($geoLng) && (float)$geoLat != 0 && (float)$geoLng != 0) {
+                $GeoComuna = (new FunctionsLocation)->comunaPorCoordenadas($geoLat, $geoLng);
+            }
+
+            /************************************/
             // Datos enviados a la pagina
             $f3->data = [
                 /*===========  Datos del usuario ===========*/
@@ -807,6 +816,7 @@ class vehiculosListado extends ControllerBase {
                 'Fnc_WidgetsMaps'      => new UIWidgetsMaps(),
                 /*=========== Datos Consultados ===========*/
                 'rowData'          => $rowData['data'],
+                'GeoComuna'        => $GeoComuna,
             ];
 
             /************************************/

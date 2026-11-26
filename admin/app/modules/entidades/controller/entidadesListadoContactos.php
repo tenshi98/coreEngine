@@ -132,11 +132,15 @@ class entidadesListadoContactos extends ControllerBase {
         // Ejecuto la query
         $arrTipoContacto = $this->Base_GetList($xParams);
 
+        /************************************/
+        // Equivalencia CUT => ciudad/comuna para el selector geografico
+        $arrGeoCut = $this->getGeoComunasCut();
+
         /*******************************************************************/
         /*                         Imprimir Datos                          */
         /*******************************************************************/
         // Si hay resultados
-        if($rowData['status'] === true && $arrCiudad['status'] === true && $arrComuna['status'] === true && $arrTipoContacto['status'] === true){
+        if($rowData['status'] === true && $arrCiudad['status'] === true && $arrComuna['status'] === true && $arrTipoContacto['status'] === true && $arrGeoCut['status'] === true){
             /************************************/
             // Datos enviados a la pagina
             $f3->data = [
@@ -146,11 +150,13 @@ class entidadesListadoContactos extends ControllerBase {
                 /*===========   Funcionalidad   ===========*/
                 'Fnc_FormInputs'       => $this->FormInputs,
                 'Fnc_Codification'     => $this->Codification,
+                'Fnc_WidgetsMaps'      => new UIWidgetsMaps(),
                 /*=========== Datos Consultados ===========*/
                 'rowData'          => $rowData['data'],
                 'arrCiudad'        => $arrCiudad['data'],
                 'arrComuna'        => $arrComuna['data'],
                 'arrTipoContacto'  => $arrTipoContacto['data'],
+                'arrGeoCut'        => $arrGeoCut['data'],
             ];
 
             /************************************/
@@ -160,7 +166,7 @@ class entidadesListadoContactos extends ControllerBase {
         // Si no hay resultados
         } else {
             // Busco errores de la consulta
-            $result = $this->mergeResponses([$rowData,$arrCiudad,$arrComuna,$arrTipoContacto]);
+            $result = $this->mergeResponses([$rowData,$arrCiudad,$arrComuna,$arrTipoContacto,$arrGeoCut]);
             // Despliegue de errores
             $this->showError(2, $f3, $result);
         }
@@ -478,11 +484,15 @@ class entidadesListadoContactos extends ControllerBase {
         // Ejecuto la query
         $arrEstado = $this->Base_GetList($xParams);
 
+        /************************************/
+        // Equivalencia CUT => ciudad/comuna para el selector geografico
+        $arrGeoCut = $this->getGeoComunasCut();
+
         /*******************************************************************/
         /*                         Imprimir Datos                          */
         /*******************************************************************/
         // Si hay resultados
-        if($rowData['status'] === true && $arrCiudad['status'] === true && $arrComuna['status'] === true && $arrTipoContacto['status'] === true && $arrEstado['status'] === true){
+        if($rowData['status'] === true && $arrCiudad['status'] === true && $arrComuna['status'] === true && $arrTipoContacto['status'] === true && $arrEstado['status'] === true && $arrGeoCut['status'] === true){
             /************************************/
             // Datos enviados a la pagina
             $f3->data = [
@@ -492,12 +502,14 @@ class entidadesListadoContactos extends ControllerBase {
                 /*===========   Funcionalidad   ===========*/
                 'Fnc_FormInputs'    => $this->FormInputs,
                 'Fnc_Codification'  => $this->Codification,
+                'Fnc_WidgetsMaps'   => new UIWidgetsMaps(),
                 /*=========== Datos Consultados ===========*/
                 'rowData'         => $rowData['data'],
                 'arrCiudad'       => $arrCiudad['data'],
                 'arrComuna'       => $arrComuna['data'],
                 'arrTipoContacto' => $arrTipoContacto['data'],
                 'arrEstado'       => $arrEstado['data'],
+                'arrGeoCut'       => $arrGeoCut['data'],
             ];
 
             /************************************/
@@ -507,7 +519,7 @@ class entidadesListadoContactos extends ControllerBase {
         // Si no hay resultados
         } else {
             // Busco errores de la consulta
-            $result = $this->mergeResponses([$rowData,$arrCiudad,$arrComuna,$arrTipoContacto,$arrEstado]);
+            $result = $this->mergeResponses([$rowData,$arrCiudad,$arrComuna,$arrTipoContacto,$arrEstado,$arrGeoCut]);
             // Despliegue de errores
             $this->showError(2, $f3, $result);
         }
@@ -544,6 +556,13 @@ class entidadesListadoContactos extends ControllerBase {
         /************************************/
         // Se genera el chequeo
         $DataCheck = $this->dataCheck($_POST);
+        // Se verifica que la comuna pertenezca a la region
+        // (ciudad y comuna son opcionales: solo se verifica si llegan ambos, igual que usuarios)
+        if (!empty($_POST['idCiudad']) && !empty($_POST['idComuna']) && !$this->checkComunaEnCiudad((int)($_POST['idCiudad'] ?? 0), (int)($_POST['idComuna'] ?? 0))) {
+            // Se revierte la transaccion activa (no-op si no hay transaccion)
+            $this->Base_transactionRollback();
+            Response::error('La comuna seleccionada no pertenece a la región.', 400);
+        }
         // Preparo los datos
         $xParams  = ['DataCheck' => $DataCheck, 'query' => $query];
         // Ejecuto la query
@@ -611,6 +630,13 @@ class entidadesListadoContactos extends ControllerBase {
         /************************************/
         // Se genera el chequeo
         $DataCheck = $this->dataCheck($_POST);
+        // Se verifica que la comuna pertenezca a la region
+        // (ciudad y comuna son opcionales: solo se verifica si llegan ambos, igual que usuarios)
+        if (!empty($_POST['idCiudad']) && !empty($_POST['idComuna']) && !$this->checkComunaEnCiudad((int)($_POST['idCiudad'] ?? 0), (int)($_POST['idComuna'] ?? 0))) {
+            // Se revierte la transaccion activa (no-op si no hay transaccion)
+            $this->Base_transactionRollback();
+            Response::error('La comuna seleccionada no pertenece a la región.', 400);
+        }
         // Preparo los datos
         $xParams  = ['DataCheck' => $DataCheck, 'query' => $query];
         // Ejecuto la query
@@ -717,6 +743,57 @@ class entidadesListadoContactos extends ControllerBase {
     /******************************************************************************/
     /*                             Métodos privados                               */
     /******************************************************************************/
+    /*******************************************************************/
+    // Se obtienen los CUT de las comunas
+    /*******************************************************************/
+    private function getGeoComunasCut(){
+
+        /************************************/
+        // Se genera la query
+        $query = [
+            'data'    => 'CodCUT AS cut, idCiudad, idComuna',
+            'table'   => 'core_ubicacion_comunas',
+            'join'    => '',
+            'where'   => 'CodCUT IS NOT NULL',
+            'params'  => [],
+            'group'   => '',
+            'having'  => '',
+            'order'   => 'idComuna ASC',
+            'limit'   => ConfigAPP::APP["N_MaxItems"]
+        ];
+        // Preparo los datos
+        $xParams   = ['query' => $query];
+        //Se retornan los datos
+        return $this->Base_GetList($xParams);
+
+    }
+
+    /*******************************************************************/
+    // Se verifica que la comuna pertenezca a la ciudad (region)
+    /*******************************************************************/
+    private function checkComunaEnCiudad(int $idCiudad, int $idComuna): bool {
+
+        /************************************/
+        // Se genera la query
+        $query = [
+            'data'    => 'idComuna,idCiudad',
+            'table'   => 'core_ubicacion_comunas',
+            'join'    => '',
+            'where'   => 'idComuna = ? AND idCiudad = ?',
+            'params'  => [$idComuna, $idCiudad],
+            'group'   => '',
+            'having'  => '',
+            'order'   => ''
+        ];
+        // Preparo los datos
+        $xParams = ['query' => $query];
+        // Ejecuto la query
+        $rowData = $this->Base_GetByID($xParams);
+        // Solo es valida si existe la fila
+        return ($rowData['status'] === true && !empty($rowData['data']));
+
+    }
+
     /*******************************************************************/
     // Se validan los datos
     /*******************************************************************/

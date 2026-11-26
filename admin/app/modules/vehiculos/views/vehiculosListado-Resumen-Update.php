@@ -55,6 +55,13 @@
                         break;
                 }
             echo '</div>';
+
+            // Comuna de la ultima posicion
+            if(!empty($data['GeoComuna']['comuna'])){
+                echo '<p class="small mt-2 mb-0"><i class="bi bi-geo-alt"></i> Comuna de la última posición: <b>'.htmlspecialchars((string)$data['GeoComuna']['comuna'], ENT_QUOTES, 'UTF-8').'</b> ('.htmlspecialchars((string)($data['GeoComuna']['region'] ?? ''), ENT_QUOTES, 'UTF-8').')</p>';
+            }else{
+                echo '<p class="small mt-2 mb-0 text-muted"><i class="bi bi-geo-alt"></i> Sin comuna</p>';
+            }
         } ?>
     </div>
     <div class="col-xs-12 col-sm-12 col-md-7 col-lg-8 col-xl-9 col-xxl-10 record-attachment">

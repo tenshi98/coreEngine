@@ -424,6 +424,8 @@ class maquinasListado extends ControllerBase {
                 maquinas_listado.idAlertaTemprana,
                 maquinas_listado.AlertaTemprCritica,
                 maquinas_listado.AlertaTemprNormal,
+                maquinas_listado.Latitud,
+                maquinas_listado.Longitud,
 
                 core_estados.Nombre AS Estado,
                 core_estados.Color AS EstadoColor,
@@ -511,6 +513,15 @@ class maquinasListado extends ControllerBase {
         // Si hay resultados
         if($rowData['status'] === true && $arrEstado['status'] === true && $arrOpciones['status'] === true && $arrTabs['status'] === true){
             /************************************/
+            // Comuna por coordenadas (solo si ambas son numericas y distintas de 0)
+            $geoLat    = $rowData['data']['Latitud']  ?? null;
+            $geoLng    = $rowData['data']['Longitud'] ?? null;
+            $GeoComuna = null;
+            if(is_numeric($geoLat) && is_numeric($geoLng) && (float)$geoLat != 0 && (float)$geoLng != 0){
+                $GeoComuna = (new FunctionsLocation)->comunaPorCoordenadas($geoLat, $geoLng);
+            }
+
+            /************************************/
             // Datos enviados a la pagina
             $f3->data = [
                 /*=========== Datos de la Pagina ===========*/
@@ -527,8 +538,10 @@ class maquinasListado extends ControllerBase {
                 'Fnc_WidgetsViews'  => $this->WidgetsViews,
                 'Fnc_DataDate'         => $this->DataDate,
                 'Fnc_Codification'     => $this->Codification,
+                'Fnc_WidgetsMaps'      => new UIWidgetsMaps(),
                 /*=========== Datos Consultados ===========*/
                 'rowData'         => $rowData['data'],
+                'GeoComuna'       => $GeoComuna,
                 'arrEstado'       => $arrEstado['data'],
                 'arrOpciones'     => $arrOpciones['data'],
                 'arrTabs'         => $arrTabs['data'],
@@ -586,6 +599,8 @@ class maquinasListado extends ControllerBase {
                 maquinas_listado.idAlertaTemprana,
                 maquinas_listado.AlertaTemprCritica,
                 maquinas_listado.AlertaTemprNormal,
+                maquinas_listado.Latitud,
+                maquinas_listado.Longitud,
 
                 core_estados.Nombre AS Estado,
                 core_estados.Color AS EstadoColor,
@@ -620,6 +635,15 @@ class maquinasListado extends ControllerBase {
         if ($rowData['status'] === true) {
 
             /************************************/
+            // Comuna por coordenadas (solo si ambas son numericas y distintas de 0)
+            $geoLat    = $rowData['data']['Latitud']  ?? null;
+            $geoLng    = $rowData['data']['Longitud'] ?? null;
+            $GeoComuna = null;
+            if(is_numeric($geoLat) && is_numeric($geoLng) && (float)$geoLat != 0 && (float)$geoLng != 0){
+                $GeoComuna = (new FunctionsLocation)->comunaPorCoordenadas($geoLat, $geoLng);
+            }
+
+            /************************************/
             // Datos enviados a la pagina
             $f3->data = [
                 /*===========  Datos del usuario ===========*/
@@ -629,8 +653,10 @@ class maquinasListado extends ControllerBase {
                 'Fnc_DataDate'         => $this->DataDate,
                 'Fnc_WidgetsCommon'    => $this->WidgetsCommon,
                 'Fnc_WidgetsViews'  => $this->WidgetsViews,
+                'Fnc_WidgetsMaps'      => new UIWidgetsMaps(),
                 /*=========== Datos Consultados ===========*/
                 'rowData'          => $rowData['data'],
+                'GeoComuna'        => $GeoComuna,
             ];
 
             /************************************/
@@ -741,7 +767,7 @@ class maquinasListado extends ControllerBase {
         /************************************/
         // Se genera la query
         $query = [
-            'data'      => 'idMaquina,idEstado,Nombre,CodIdentificador,Descripcion,Sim_Num_Tel,Sim_Compania,TiempoFueraLinea,idTab,id_Geo,id_Sensores,idBackup,NregBackup,idAlertaTemprana,AlertaTemprCritica,AlertaTemprNormal',
+            'data'      => 'idMaquina,idEstado,Nombre,CodIdentificador,Descripcion,Sim_Num_Tel,Sim_Compania,TiempoFueraLinea,idTab,id_Geo,id_Sensores,idBackup,NregBackup,idAlertaTemprana,AlertaTemprCritica,AlertaTemprNormal,Latitud,Longitud',
             'required'  => 'idMaquina,idEstado,Nombre',
             'unique'    => 'Nombre,CodIdentificador',
             'encode'    => '',
@@ -763,6 +789,16 @@ class maquinasListado extends ControllerBase {
         /************************************/
         // Se genera el chequeo
         $DataCheck = $this->dataCheck($_POST);
+
+        /************************************/
+        // Se validan las coordenadas (rango y par completo)
+        $errCoord = $this->checkCoordenadas($_POST);
+        if ($errCoord !== null) {
+            // Se revierte la transaccion activa
+            $this->Base_transactionRollback();
+            Response::error($errCoord, 400);
+        }
+
         // Preparo los datos
         $xParams  = ['DataCheck' => $DataCheck, 'query' => $query];
         // Ejecuto la query
@@ -999,6 +1035,31 @@ class maquinasListado extends ControllerBase {
     /*                             Métodos privados                               */
     /******************************************************************************/
     /*******************************************************************/
+    // Valida el par de coordenadas (rango y par completo)
+    /*******************************************************************/
+    private function checkCoordenadas(array $POST): ?string {
+        // Variables
+        $lat  = trim((string) ($POST['Latitud']  ?? ''));
+        $long = trim((string) ($POST['Longitud'] ?? ''));
+        // Ambas vacias: valido
+        if($lat === '' && $long === ''){
+            return null;
+        }
+        // Solo una informada
+        if($lat === '' || $long === ''){
+            return 'Debe indicar latitud y longitud.';
+        }
+        // Rango
+        $fncLocation = new FunctionsLocation;
+        // coordenadasValidas: valida = true (con firma ?string PHP lo coacciona a '1') o null; resto = mensaje
+        $rango = $fncLocation->coordenadasValidas($lat, $long);
+        if($rango !== null && $rango !== true && $rango !== '1'){
+            return 'Latitud o longitud fuera de rango.';
+        }
+        return null;
+    }
+
+    /*******************************************************************/
     // Se validan los datos
     /*******************************************************************/
     private function dataCheck($POST){
@@ -1007,7 +1068,7 @@ class maquinasListado extends ControllerBase {
             'emptyData'                  => '',
             'encode'                     => '',
             'ValidarEmail'               => '',
-            'ValidarNumero'              => 'idMaquina,idEstado,Sim_Num_Tel,idTab,id_Geo,id_Sensores,idBackup,NregBackup,idAlertaTemprana',
+            'ValidarNumero'              => 'idMaquina,idEstado,Sim_Num_Tel,idTab,id_Geo,id_Sensores,idBackup,NregBackup,idAlertaTemprana,Latitud,Longitud',
             'ValidarEntero'              => 'idMaquina,idEstado,idTab,id_Geo,id_Sensores,idBackup,NregBackup,idAlertaTemprana',
             'ValidarRut'                 => '',
             'ValidarPatente'             => '',

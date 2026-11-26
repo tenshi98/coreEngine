@@ -40,6 +40,15 @@
                     $data['Fnc_FormInputs']->formInput(['FormType' => 4,  'Placeholder'  => 'Fono',                'Name'  => 'Fono',          'Value'  => '',  'Required'  => 1,  'Icon' => 'bi bi-telephone-fill']);
                     $data['Fnc_FormInputs']->formSelectDepend([           'Placeholder1' => 'Ciudad',              'Name1' => 'idCiudad',      'Value1' => '',  'Required1' => 1,  'arrData1' => $data['arrCiudad'],
                                                                           'Placeholder2' => 'Comuna',              'Name2' => 'idComuna',      'Value2' => '',  'Required2' => 1,  'arrData2' => $data['arrComuna']]);
+                    //selector geografico: el clic en el mapa rellena los selects de ciudad y comuna
+                    $data['Fnc_WidgetsMaps']->leaFletMap_geo_picker([
+                        'BASE'         => $BASE,
+                        'ID_Map'       => 'mapNewUsuario',
+                        'nivel'        => 'comunas',
+                        'selectCiudad' => 'idCiudad',
+                        'selectComuna' => 'idComuna',
+                        'arrCutMap'    => $data['arrGeoCut'],
+                    ]);
                     $data['Fnc_FormInputs']->formInput(['FormType' => 1,  'Placeholder'  => 'Dirección',           'Name'  => 'Direccion',     'Value'  => '',  'Required'  => 1,  'Icon' => 'bi bi-geo-alt-fill']);
                     $data['Fnc_FormInputs']->formSelectFilter([           'Placeholder'  => 'Tipo de Usuario',     'Name'  => 'idTipoUsuario', 'Value'  => '',  'Required'  => 2,  'selectProperties' => 'data-dropdown-parent="#newFormModal"','arrData' => $data['arrTipoUsuario'], 'BASE' => $BASE]);
 
