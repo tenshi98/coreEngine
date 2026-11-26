@@ -362,7 +362,7 @@ class UserRepository {
         /************************************/
         // Si no hay resultados, se evita fusionar con un valor que no sea array
         $datosSistema = (isset($rowOpciones['status']) && $rowOpciones['status'] === true && is_array($rowOpciones['data']))
-            ? $rowOpciones['data']
+            ? SystemConfigService::flatten($rowOpciones['data'])
             : [];
 
         /************************************/
@@ -434,7 +434,7 @@ class UserRepository {
     /******************************************************************************/
     /**
      * Obtiene la configuración general del sistema (core_sistemas):
-     * motor de correo, logo, direcciones de contacto y redes sociales.
+     * motor de correo (opción del JSON Config_Opciones), logo, direcciones de contacto y redes sociales.
      *
      * @return array{status:bool, data:array|null} status=true y los datos de configuración si existen.
      */
@@ -448,7 +448,7 @@ class UserRepository {
         /************************************/
         // Se genera la query
         $query = [
-            'data'   => 'Config_motorEmail,Sistema_IMGLogo, Sistema_Direccion, Sistema_Email, Social_X, Social_Facebook, Social_Instagram, Social_Linkedin',
+            'data'   => 'Config_Opciones,Sistema_IMGLogo, Sistema_Direccion, Sistema_Email, Social_X, Social_Facebook, Social_Instagram, Social_Linkedin',
             'table'  => 'core_sistemas',
             'join'   => '',
             'where'  => 'idSistema = ?',
@@ -469,8 +469,9 @@ class UserRepository {
 
         /************************************/
 		// Retorno de datos
+        // Las opciones (Config_motorEmail, etc.) se guardan en el JSON Config_Opciones
         $response['status'] = true;
-        $response['data']   = $result['data'];
+        $response['data']   = SystemConfigService::flatten($result['data']);
         return $response;
     }
 }

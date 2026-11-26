@@ -71,49 +71,9 @@ class sistemaOpciones extends ControllerBase {
                 core_sistemas.RepresentanteRut,
                 core_sistemas.RepresentanteFono,
                 core_sistemas.RepresentanteEmail,
-                core_sistemas.Config_API_GoogleMaps,
-                core_sistemas.Config_WhatsappToken,
-                core_sistemas.Config_WhatsappInstanceId,
-                core_sistemas.KanbanTareasUsoTareas,
-                core_sistemas.KanbanTareasAdminTabIndepend,
-                core_sistemas.entidadesListadoVerCargas,
-                core_sistemas.entidadesListadoVerContactos,
-                core_sistemas.entidadesListadoVerDocumentos,
-                core_sistemas.productosListadoVerDocumentos,
-                core_sistemas.serviciosListadoVerDocumentos,
-                core_sistemas.entidadesListadoUsoPassword,
-                core_sistemas.gestionDocumentosUsoBodega,
-                core_sistemas.entidadesListadoUsoPlanes,
-                core_sistemas.entidadesListadoUsoUsuarios,
-                core_sistemas.maquinasListadoVerDocumentos,
-                core_sistemas.maquinasListadoComponentes,
-                core_sistemas.maquinasListadoTelemetria,
-                core_sistemas.maquinasListadoBackups,
-                core_sistemas.sistemaModalSubtitle,
-                core_sistemas.sistemaModalCloseBTN,
-                core_sistemas.entidadesListadoUsoMaquinas,
-                core_sistemas.maquinasListadoNotificaciones,
-                core_sistemas.sistemaUsoWhatsapp,
-                core_sistemas.Config_motorEmail,
-                core_sistemas.Config_motorMap,
+                core_sistemas.Config_Opciones,
                 core_sistemas.Latitud,
                 core_sistemas.Longitud,
-                core_sistemas.Config_Principal_Meteo,
-                core_sistemas.Config_Principal_Radio,
-                core_sistemas.Config_Principal_Feed,
-                core_sistemas.Config_Principal_FeedURL,
-                core_sistemas.Config_IA_Provider,
-                core_sistemas.Config_IA_ApiKey,
-                core_sistemas.Config_IA_Model,
-                core_sistemas.Config_IA_Base_URL,
-                core_sistemas.Config_IA_Name,
-                core_sistemas.Config_IA_Tone,
-                core_sistemas.Config_IA_Uso,
-                core_sistemas.Config_IA_UsoCache,
-                core_sistemas.usuariosPermisosBodegas,
-                core_sistemas.usuariosPermisosMaquinas,
-                core_sistemas.idOpcionesGen_39,
-                core_sistemas.idOpcionesGen_40,
                 core_sistemas.Social_X,
                 core_sistemas.Social_Facebook,
                 core_sistemas.Social_Instagram,
@@ -130,9 +90,9 @@ class sistemaOpciones extends ControllerBase {
                 LEFT JOIN core_ubicacion_ciudad  ON core_ubicacion_ciudad.idCiudad        = core_sistemas.Sistema_idCiudad
                 LEFT JOIN core_ubicacion_comunas ON core_ubicacion_comunas.idComuna       = core_sistemas.Sistema_idComuna
                 LEFT JOIN core_temas             ON core_temas.idTema                     = core_sistemas.Sistema_idTema
-                LEFT JOIN core_config_email      ON core_config_email.idConfigEmail       = core_sistemas.Config_motorEmail
-                LEFT JOIN core_config_map        ON core_config_map.idConfigMap           = core_sistemas.Config_motorMap
-                LEFT JOIN core_ia_provider       ON core_ia_provider.idIAProvider         = core_sistemas.Config_IA_Provider',
+                LEFT JOIN core_config_email      ON core_config_email.idConfigEmail       = JSON_UNQUOTE(JSON_EXTRACT(core_sistemas.Config_Opciones, \'$.Config_motorEmail\'))
+                LEFT JOIN core_config_map        ON core_config_map.idConfigMap           = JSON_UNQUOTE(JSON_EXTRACT(core_sistemas.Config_Opciones, \'$.Config_motorMap\'))
+                LEFT JOIN core_ia_provider       ON core_ia_provider.idIAProvider         = JSON_UNQUOTE(JSON_EXTRACT(core_sistemas.Config_Opciones, \'$.Config_IA_Provider\'))',
             'where'   => 'core_sistemas.idSistema = ?',
             'params'  => [1],
             'group'   => '',
@@ -143,6 +103,10 @@ class sistemaOpciones extends ControllerBase {
         $xParams = ['query' => $query];
         // Ejecuto la query
         $rowData = $this->Base_GetByID($xParams);
+        // Las opciones guardadas en el JSON Config_Opciones se dejan como claves planas (vistas sin cambios)
+        if ($rowData['status'] === true) {
+            $rowData['data'] = SystemConfigService::maskForView(SystemConfigService::flatten($rowData['data'], true));
+        }
 
         /************************************/
         // Se genera la query
@@ -318,7 +282,7 @@ class sistemaOpciones extends ControllerBase {
                 /*===========   Funcionalidad   ===========*/
                 'Fnc_FormInputs'       => $this->FormInputs,
                 'Fnc_WidgetsCommon'    => $this->WidgetsCommon,
-                'Fnc_WidgetsViews'  => $this->WidgetsViews,
+                'Fnc_WidgetsViews'     => $this->WidgetsViews,
                 'Fnc_DataDate'         => $this->DataDate,
                 'Fnc_DataNumbers'      => $this->DataNumbers,
                 'Fnc_Codification'     => $this->Codification,
@@ -333,6 +297,15 @@ class sistemaOpciones extends ControllerBase {
                 'arrIAProvider'    => $arrIAProvider['data'],
                 'MainViewData'     => $MainViewData,
             ];
+
+            /************************************/
+            // Catalogo de LLM locales del copiloto (sin catalogo, la vista conserva su lista por defecto)
+            $arrModelosLocales = InternalFunctionsAsistenteIAModelos::listGeneracion();
+            if ($arrModelosLocales) {
+                $dataView = $f3->data;
+                $dataView['arrAsistenteModelosLocales'] = $arrModelosLocales;
+                $f3->data = $dataView;
+            }
 
             /************************************/
             // Se instancia la vista
@@ -376,49 +349,9 @@ class sistemaOpciones extends ControllerBase {
                 core_sistemas.RepresentanteRut,
                 core_sistemas.RepresentanteFono,
                 core_sistemas.RepresentanteEmail,
-                core_sistemas.Config_API_GoogleMaps,
-                core_sistemas.Config_WhatsappToken,
-                core_sistemas.Config_WhatsappInstanceId,
-                core_sistemas.KanbanTareasUsoTareas,
-                core_sistemas.KanbanTareasAdminTabIndepend,
-                core_sistemas.entidadesListadoVerCargas,
-                core_sistemas.entidadesListadoVerContactos,
-                core_sistemas.entidadesListadoVerDocumentos,
-                core_sistemas.productosListadoVerDocumentos,
-                core_sistemas.serviciosListadoVerDocumentos,
-                core_sistemas.entidadesListadoUsoPassword,
-                core_sistemas.gestionDocumentosUsoBodega,
-                core_sistemas.entidadesListadoUsoPlanes,
-                core_sistemas.entidadesListadoUsoUsuarios,
-                core_sistemas.maquinasListadoVerDocumentos,
-                core_sistemas.maquinasListadoComponentes,
-                core_sistemas.maquinasListadoTelemetria,
-                core_sistemas.maquinasListadoBackups,
-                core_sistemas.sistemaModalSubtitle,
-                core_sistemas.sistemaModalCloseBTN,
-                core_sistemas.entidadesListadoUsoMaquinas,
-                core_sistemas.maquinasListadoNotificaciones,
-                core_sistemas.sistemaUsoWhatsapp,
-                core_sistemas.Config_motorEmail,
-                core_sistemas.Config_motorMap,
+                core_sistemas.Config_Opciones,
                 core_sistemas.Latitud,
                 core_sistemas.Longitud,
-                core_sistemas.Config_Principal_Meteo,
-                core_sistemas.Config_Principal_Radio,
-                core_sistemas.Config_Principal_Feed,
-                core_sistemas.Config_Principal_FeedURL,
-                core_sistemas.Config_IA_Provider,
-                core_sistemas.Config_IA_ApiKey,
-                core_sistemas.Config_IA_Model,
-                core_sistemas.Config_IA_Base_URL,
-                core_sistemas.Config_IA_Name,
-                core_sistemas.Config_IA_Tone,
-                core_sistemas.Config_IA_Uso,
-                core_sistemas.Config_IA_UsoCache,
-                core_sistemas.usuariosPermisosBodegas,
-                core_sistemas.usuariosPermisosMaquinas,
-                core_sistemas.idOpcionesGen_39,
-                core_sistemas.idOpcionesGen_40,
                 core_sistemas.Social_X,
                 core_sistemas.Social_Facebook,
                 core_sistemas.Social_Instagram,
@@ -435,9 +368,9 @@ class sistemaOpciones extends ControllerBase {
                 LEFT JOIN core_ubicacion_ciudad  ON core_ubicacion_ciudad.idCiudad        = core_sistemas.Sistema_idCiudad
                 LEFT JOIN core_ubicacion_comunas ON core_ubicacion_comunas.idComuna       = core_sistemas.Sistema_idComuna
                 LEFT JOIN core_temas             ON core_temas.idTema                     = core_sistemas.Sistema_idTema
-                LEFT JOIN core_config_email      ON core_config_email.idConfigEmail       = core_sistemas.Config_motorEmail
-                LEFT JOIN core_config_map        ON core_config_map.idConfigMap           = core_sistemas.Config_motorMap
-                LEFT JOIN core_ia_provider       ON core_ia_provider.idIAProvider         = core_sistemas.Config_IA_Provider',
+                LEFT JOIN core_config_email      ON core_config_email.idConfigEmail       = JSON_UNQUOTE(JSON_EXTRACT(core_sistemas.Config_Opciones, \'$.Config_motorEmail\'))
+                LEFT JOIN core_config_map        ON core_config_map.idConfigMap           = JSON_UNQUOTE(JSON_EXTRACT(core_sistemas.Config_Opciones, \'$.Config_motorMap\'))
+                LEFT JOIN core_ia_provider       ON core_ia_provider.idIAProvider         = JSON_UNQUOTE(JSON_EXTRACT(core_sistemas.Config_Opciones, \'$.Config_IA_Provider\'))',
             'where'   => 'core_sistemas.idSistema = ?',
             'params'  => [1],
             'group'   => '',
@@ -448,6 +381,10 @@ class sistemaOpciones extends ControllerBase {
         $xParams = ['query' => $query];
         // Ejecuto la query
         $rowData = $this->Base_GetByID($xParams);
+        // Las opciones guardadas en el JSON Config_Opciones se dejan como claves planas (vistas sin cambios)
+        if ($rowData['status'] === true) {
+            $rowData['data'] = SystemConfigService::maskForView(SystemConfigService::flatten($rowData['data'], true));
+        }
 
         /*******************************************************************/
         /*                         Imprimir Datos                          */
@@ -569,9 +506,48 @@ class sistemaOpciones extends ControllerBase {
         }
 
         /************************************/
+        // Las opciones de configuracion se guardan en el JSON Config_Opciones (lee y escribe):
+        // se bloquea la fila y se funden los datos recibidos con los ya guardados
+        $idSistemaLock = (int) ($_POST['idSistema'] ?? 1);
+        $Lock = $this->lockRowsForUpdate('core_sistemas', 'idSistema', [$idSistemaLock]);
+        if ($Lock['status'] === false) {
+            // Se revierte la transaccion activa (no-op si no hay transaccion)
+            $this->Base_transactionRollback();
+            // Se reporta el error
+            Response::error('Error al operar con la Base de Datos', 500, $Lock['error'] ?? '');
+        }
+        // Se cargan las opciones actuales
+        $query = [
+            'data'    => 'Config_Opciones',
+            'table'   => 'core_sistemas',
+            'join'    => '',
+            'where'   => 'idSistema = ?',
+            'params'  => [$idSistemaLock],
+            'group'   => '',
+            'having'  => '',
+            'order'   => ''
+        ];
+        $xParams     = ['query' => $query];
+        $rowOpciones = $this->Base_GetByID($xParams);
+        if ($rowOpciones['status'] === false) {
+            // Se revierte la transaccion activa (no-op si no hay transaccion)
+            $this->Base_transactionRollback();
+            // Se reporta el error
+            Response::error('Error al operar con la Base de Datos', 500, $rowOpciones['error'] ?? '');
+        }
+        // Opciones del copiloto asistenteIA: validacion y cifrado de la clave (antes de empaquetar el JSON)
+        $errAsistente = SystemConfigService::prepareAsistenteIA($_POST);
+        if ($errAsistente !== null) {
+            // Se revierte la transaccion activa (no-op si no hay transaccion)
+            $this->Base_transactionRollback();
+            Response::error('Datos inválidos', 400, [['message' => $errAsistente]]);
+        }
+        $_POST['Config_Opciones'] = SystemConfigService::pack($_POST, $rowOpciones['data']['Config_Opciones'] ?? null);
+
+        /************************************/
         // Se genera la query
         $query = [
-            'data'      => 'idSistema,Sistema_Nombre,Sistema_Email,Sistema_Rut,Sistema_idCiudad,Sistema_idComuna,Sistema_Direccion,Sistema_idTema,Sistema_NotiWhatsapp,Contacto_Nombre,Contacto_Fono1,Contacto_Fono2,Contacto_Fax,Contacto_Email,Contacto_Web,RepresentanteNombre,RepresentanteRut,RepresentanteFono,RepresentanteEmail,Config_API_GoogleMaps,Config_WhatsappToken,Config_WhatsappInstanceId,KanbanTareasUsoTareas,KanbanTareasAdminTabIndepend,entidadesListadoVerCargas,entidadesListadoVerContactos,entidadesListadoVerDocumentos,productosListadoVerDocumentos,serviciosListadoVerDocumentos,entidadesListadoUsoPassword,gestionDocumentosUsoBodega,entidadesListadoUsoPlanes,entidadesListadoUsoUsuarios,maquinasListadoVerDocumentos,maquinasListadoComponentes,maquinasListadoTelemetria,maquinasListadoBackups,sistemaModalSubtitle,sistemaModalCloseBTN,entidadesListadoUsoMaquinas,maquinasListadoNotificaciones,sistemaUsoWhatsapp,Config_motorEmail,Config_motorMap,Latitud,Longitud,Config_Principal_Meteo,Config_Principal_Radio,Config_Principal_Feed,Config_Principal_FeedURL,Config_IA_Provider,Config_IA_ApiKey,Config_IA_Model,Config_IA_Base_URL,Config_IA_Name,Config_IA_Tone,Config_IA_Uso,Config_IA_UsoCache,usuariosPermisosBodegas,usuariosPermisosMaquinas,idOpcionesGen_39,idOpcionesGen_40,Social_X, Social_Facebook, Social_Instagram, Social_Linkedin',
+            'data'      => 'idSistema,Sistema_Nombre,Sistema_Email,Sistema_Rut,Sistema_idCiudad,Sistema_idComuna,Sistema_Direccion,Sistema_idTema,Sistema_NotiWhatsapp,Contacto_Nombre,Contacto_Fono1,Contacto_Fono2,Contacto_Fax,Contacto_Email,Contacto_Web,RepresentanteNombre,RepresentanteRut,RepresentanteFono,RepresentanteEmail,Config_Opciones,Latitud,Longitud,Social_X,Social_Facebook,Social_Instagram,Social_Linkedin',
             'required'  => 'idSistema,Sistema_Nombre',
             'unique'    => '',
             'encode'    => '',
@@ -717,7 +693,7 @@ class sistemaOpciones extends ControllerBase {
             'encode'                    => '',
             'ValidarEmail'              => 'Sistema_Email,Contacto_Email,RepresentanteEmail',
             'ValidarNumero'             => '',
-            'ValidarEntero'             => '',
+            'ValidarEntero'             => 'AsistenteIA_Uso,AsistenteIA_Timeout,AsistenteIA_MaxTokens,AsistenteIA_RateMax,AsistenteIA_Modo',
             'ValidarRut'                => 'Sistema_Rut,RepresentanteRut',
             'ValidarPatente'            => '',
             'ValidarFecha'              => '',
@@ -729,6 +705,11 @@ class sistemaOpciones extends ControllerBase {
                 'Sistema_Email'       => 60,
                 'Contacto_Email'      => 120,
                 'RepresentanteEmail'  => 120,
+                'AsistenteIA_Endpoint'     => 255,
+                'AsistenteIA_Model'        => 255,
+                'AsistenteIA_ResponsePath' => 255,
+                'AsistenteIA_Temperature'  => 5,
+                'AsistenteIA_ModeloLocal'  => 48,
                 'Sistema_Nombre'      => 120,
                 'Sistema_Direccion'   => 180,
                 'Contacto_Nombre'     => 120,

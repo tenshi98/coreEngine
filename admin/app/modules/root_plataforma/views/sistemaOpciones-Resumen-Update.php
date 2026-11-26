@@ -111,6 +111,22 @@
         }
 
         /**********************************************************/
+        // Copiloto del Asistente IA (configuracion propia; la clave se muestra enmascarada)
+        $arrData_AIA = [['Theme_color' => $Theme_color, 'Icon' => 'bi bi-robot', 'Icon_color' => 10,'Title' => 'Asistente IA - Uso', 'Text' => activo($data['rowData']['AsistenteIA_Uso'])]];
+        if(($data['rowData']['AsistenteIA_Uso'] ?? 1) == 2){
+            $arrData_AIA[] = ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-diagram-3',         'Icon_color' => 10,'Title' => 'Asistente IA - Modo',          'Text' => [1 => 'Remoto', 2 => 'Local', 3 => 'Automatico'][(int) ($data['rowData']['AsistenteIA_Modo'] ?? 1)] ?? 'Remoto'];
+            $arrData_AIA[] = ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-cpu-fill',         'Icon_color' => 10,'Title' => 'Asistente IA - Modelo local',   'Text' => htmlspecialchars((string) ($data['rowData']['AsistenteIA_ModeloLocal'] ?? 'llm-qwen2.5-0.5b'), ENT_QUOTES, 'UTF-8')];
+            $arrData_AIA[] = ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-robot',            'Icon_color' => 10,'Title' => 'Asistente IA - Provider',      'Text' => SystemConfigService::ASISTENTE_PROVIDERS[$data['rowData']['AsistenteIA_Provider']] ?? $data['rowData']['AsistenteIA_Provider']];
+            $arrData_AIA[] = ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-link-45deg',       'Icon_color' => 10,'Title' => 'Asistente IA - Endpoint',      'Text' => $data['rowData']['AsistenteIA_Endpoint']];
+            $arrData_AIA[] = ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-cpu',              'Icon_color' => 10,'Title' => 'Asistente IA - Modelo',        'Text' => $data['rowData']['AsistenteIA_Model']];
+            $arrData_AIA[] = ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-key',              'Icon_color' => 10,'Title' => 'Asistente IA - API Key',       'Text' => ($data['rowData']['AsistenteIA_ApiKeyMask'] ?? '') !== '' ? $data['rowData']['AsistenteIA_ApiKeyMask'] : 'Sin clave'];
+            $arrData_AIA[] = ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-stopwatch',        'Icon_color' => 10,'Title' => 'Asistente IA - Timeout (s)',   'Text' => $data['rowData']['AsistenteIA_Timeout']];
+            $arrData_AIA[] = ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-hash',             'Icon_color' => 10,'Title' => 'Asistente IA - Max tokens',    'Text' => $data['rowData']['AsistenteIA_MaxTokens']];
+            $arrData_AIA[] = ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-thermometer-half', 'Icon_color' => 10,'Title' => 'Asistente IA - Temperatura',   'Text' => $data['rowData']['AsistenteIA_Temperature']];
+            $arrData_AIA[] = ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-speedometer2',     'Icon_color' => 10,'Title' => 'Asistente IA - Peticiones/min','Text' => $data['rowData']['AsistenteIA_RateMax']];
+        }
+
+        /**********************************************************/
         $arrData_6 = [
             ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-twitter-x', 'Icon_color' => 10,'Title' => 'URL Twitter',    'Text' => (!empty($data['rowData']['Social_X']) ? '<a href="'.$data['rowData']['Social_X'].'" class="twitter"><i class="bi bi-twitter"></i> Twitter</a>' : '')],
             ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-facebook',  'Icon_color' => 10,'Title' => 'URL Facebook',   'Text' => (!empty($data['rowData']['Social_Facebook']) ? '<a href="'.$data['rowData']['Social_Facebook'].'"  class="facebook"><i class="bi bi-facebook"></i> Facebook</a>' : '')],
@@ -192,6 +208,12 @@
         echo '<div class="row">';
             $OptionsTable['Cols'] = 3;
             echo $data['Fnc_WidgetsViews']->table_v6($arrData_5, $OptionsTable);
+        echo '</div>';
+
+        echo $data['Fnc_WidgetsViews']->tittle_v2('Asistente IA (copiloto)', 23);
+        echo '<div class="row">';
+            $OptionsTable['Cols'] = 2;
+            echo $data['Fnc_WidgetsViews']->table_v6($arrData_AIA, $OptionsTable);
         echo '</div>';
 
         echo $data['Fnc_WidgetsViews']->tittle_v2('Redes Sociales', 23);

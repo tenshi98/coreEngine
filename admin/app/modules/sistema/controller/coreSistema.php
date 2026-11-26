@@ -134,6 +134,15 @@ class coreSistema extends ControllerBase {
             ];
 
             /************************************/
+            // Catalogo de LLM locales del copiloto (sin catalogo, la vista conserva su lista por defecto)
+            $arrModelosLocales = InternalFunctionsAsistenteIAModelos::listGeneracion();
+            if ($arrModelosLocales) {
+                $dataView = $f3->data;
+                $dataView['arrAsistenteModelosLocales'] = $arrModelosLocales;
+                $f3->data = $dataView;
+            }
+
+            /************************************/
             // Se instancia la vista
             $this->showVista(1, $this->returnRutaVista(__DIR__, 'app').'/'.$this->controllerName.'-Resumen.php');
         /************************************/
@@ -285,9 +294,7 @@ class coreSistema extends ControllerBase {
                 core_sistemas.RepresentanteRut,
                 core_sistemas.RepresentanteFono,
                 core_sistemas.RepresentanteEmail,
-                core_sistemas.Config_API_GoogleMaps,
-                core_sistemas.Config_WhatsappToken,
-                core_sistemas.Config_WhatsappInstanceId,
+                core_sistemas.Config_Opciones,
                 core_sistemas.Latitud,
                 core_sistemas.Longitud,
                 core_sistemas.Social_X,
@@ -296,22 +303,6 @@ class coreSistema extends ControllerBase {
                 core_sistemas.Social_Linkedin,
                 core_sistemas.Latitud,
                 core_sistemas.Longitud,
-                core_sistemas.Config_Principal_Meteo,
-                core_sistemas.Config_Principal_Radio,
-                core_sistemas.Config_Principal_Feed,
-                core_sistemas.Config_Principal_FeedURL,
-                core_sistemas.Config_IA_Provider,
-                core_sistemas.Config_IA_ApiKey,
-                core_sistemas.Config_IA_Model,
-                core_sistemas.Config_IA_Base_URL,
-                core_sistemas.Config_IA_Name,
-                core_sistemas.Config_IA_Tone,
-                core_sistemas.Config_IA_Uso,
-                core_sistemas.Config_IA_UsoCache,
-                core_sistemas.usuariosPermisosBodegas,
-                core_sistemas.usuariosPermisosMaquinas,
-                core_sistemas.idOpcionesGen_39,
-                core_sistemas.idOpcionesGen_40,
 
                 core_ubicacion_ciudad.Nombre AS Ciudad,
                 core_ubicacion_comunas.Nombre AS Comuna,
@@ -322,7 +313,7 @@ class coreSistema extends ControllerBase {
                 LEFT JOIN core_ubicacion_ciudad  ON core_ubicacion_ciudad.idCiudad        = core_sistemas.Sistema_idCiudad
                 LEFT JOIN core_ubicacion_comunas ON core_ubicacion_comunas.idComuna       = core_sistemas.Sistema_idComuna
                 LEFT JOIN core_temas             ON core_temas.idTema                     = core_sistemas.Sistema_idTema
-                LEFT JOIN core_ia_provider       ON core_ia_provider.idIAProvider         = core_sistemas.Config_IA_Provider',
+                LEFT JOIN core_ia_provider       ON core_ia_provider.idIAProvider         = JSON_UNQUOTE(JSON_EXTRACT(core_sistemas.Config_Opciones, \'$.Config_IA_Provider\'))',
             'where'   => 'core_sistemas.idSistema = ?',
             'params'  => [1],
             'group'   => '',
@@ -331,8 +322,13 @@ class coreSistema extends ControllerBase {
         ];
         // Preparo los datos
         $xParams = ['query' => $query];
+        $rowData = $this->Base_GetByID($xParams);
+        // Las opciones guardadas en el JSON Config_Opciones se dejan como claves planas (vistas sin cambios)
+        if ($rowData['status'] === true) {
+            $rowData['data'] = SystemConfigService::maskForView(SystemConfigService::flatten($rowData['data'], true));
+        }
         //Se retornan los datos
-        return $this->Base_GetByID($xParams);
+        return $rowData;
     }
 
     /******************************************************************************/
@@ -420,9 +416,48 @@ class coreSistema extends ControllerBase {
         }
 
         /************************************/
+        // Las opciones de configuracion se guardan en el JSON Config_Opciones (lee y escribe):
+        // se bloquea la fila y se funden los datos recibidos con los ya guardados
+        $idSistemaLock = (int) ($_POST['idSistema'] ?? 1);
+        $Lock = $this->lockRowsForUpdate('core_sistemas', 'idSistema', [$idSistemaLock]);
+        if ($Lock['status'] === false) {
+            // Se revierte la transaccion activa (no-op si no hay transaccion)
+            $this->Base_transactionRollback();
+            // Se reporta el error
+            Response::error('Error al operar con la Base de Datos', 500, $Lock['error'] ?? '');
+        }
+        // Se cargan las opciones actuales
+        $query = [
+            'data'    => 'Config_Opciones',
+            'table'   => 'core_sistemas',
+            'join'    => '',
+            'where'   => 'idSistema = ?',
+            'params'  => [$idSistemaLock],
+            'group'   => '',
+            'having'  => '',
+            'order'   => ''
+        ];
+        $xParams     = ['query' => $query];
+        $rowOpciones = $this->Base_GetByID($xParams);
+        if ($rowOpciones['status'] === false) {
+            // Se revierte la transaccion activa (no-op si no hay transaccion)
+            $this->Base_transactionRollback();
+            // Se reporta el error
+            Response::error('Error al operar con la Base de Datos', 500, $rowOpciones['error'] ?? '');
+        }
+        // Opciones del copiloto asistenteIA: validacion y cifrado de la clave (antes de empaquetar el JSON)
+        $errAsistente = SystemConfigService::prepareAsistenteIA($_POST);
+        if ($errAsistente !== null) {
+            // Se revierte la transaccion activa (no-op si no hay transaccion)
+            $this->Base_transactionRollback();
+            Response::error('Datos inválidos', 400, [['message' => $errAsistente]]);
+        }
+        $_POST['Config_Opciones'] = SystemConfigService::pack($_POST, $rowOpciones['data']['Config_Opciones'] ?? null);
+
+        /************************************/
         // Se genera la query
         $query = [
-            'data'      => 'idSistema,Sistema_Nombre,Sistema_Email,Sistema_Rut,Sistema_idCiudad,Sistema_idComuna,Sistema_Direccion,Sistema_idTema,Sistema_NotiWhatsapp,Contacto_Nombre,Contacto_Fono1,Contacto_Fono2,Contacto_Fax,Contacto_Email,Contacto_Web,RepresentanteNombre,RepresentanteRut,RepresentanteFono,RepresentanteEmail,Config_API_GoogleMaps,Config_WhatsappToken,Config_WhatsappInstanceId,KanbanTareasUsoTareas,KanbanTareasAdminTabIndepend,entidadesListadoVerCargas,entidadesListadoVerContactos,entidadesListadoVerDocumentos,productosListadoVerDocumentos,serviciosListadoVerDocumentos,entidadesListadoUsoPassword,gestionDocumentosUsoBodega,entidadesListadoUsoPlanes,entidadesListadoUsoUsuarios,maquinasListadoVerDocumentos,maquinasListadoComponentes,maquinasListadoTelemetria,maquinasListadoBackups,sistemaModalSubtitle,sistemaModalCloseBTN,entidadesListadoUsoMaquinas,maquinasListadoNotificaciones,sistemaUsoWhatsapp,Config_motorEmail,Config_motorMap,Latitud,Longitud,Config_Principal_Meteo,Config_Principal_Radio,Config_Principal_Feed,Config_Principal_FeedURL,Config_IA_Provider,Config_IA_ApiKey,Config_IA_Model,Config_IA_Base_URL,Config_IA_Name,Config_IA_Tone,Config_IA_Uso,Config_IA_UsoCache,usuariosPermisosBodegas,usuariosPermisosMaquinas,idOpcionesGen_39,idOpcionesGen_40,Social_X, Social_Facebook, Social_Instagram, Social_Linkedin',
+            'data'      => 'idSistema,Sistema_Nombre,Sistema_Email,Sistema_Rut,Sistema_idCiudad,Sistema_idComuna,Sistema_Direccion,Sistema_idTema,Sistema_NotiWhatsapp,Contacto_Nombre,Contacto_Fono1,Contacto_Fono2,Contacto_Fax,Contacto_Email,Contacto_Web,RepresentanteNombre,RepresentanteRut,RepresentanteFono,RepresentanteEmail,Config_Opciones,Latitud,Longitud,Social_X,Social_Facebook,Social_Instagram,Social_Linkedin',
             'required'  => 'idSistema,Sistema_Nombre',
             'unique'    => '',
             'encode'    => '',
@@ -674,7 +709,7 @@ class coreSistema extends ControllerBase {
             'encode'                     => '',
             'ValidarEmail'               => 'Sistema_Email,Contacto_Email,RepresentanteEmail',
             'ValidarNumero'              => '',
-            'ValidarEntero'              => 'Sistema_idCiudad,Sistema_idComuna,Config_IA_Provider,Config_IA_Uso,Config_IA_UsoCache,Config_Principal_Meteo,Config_Principal_Radio,Config_Principal_Feed,usuariosPermisosBodegas,usuariosPermisosMaquinas,Sistema_idTema,KanbanTareasUsoTareas,KanbanTareasAdminTabIndepend,entidadesListadoVerCargas,entidadesListadoVerContactos,entidadesListadoVerDocumentos,productosListadoVerDocumentos,serviciosListadoVerDocumentos,entidadesListadoUsoPassword,gestionDocumentosUsoBodega,entidadesListadoUsoPlanes,entidadesListadoUsoUsuarios,maquinasListadoVerDocumentos,maquinasListadoComponentes,maquinasListadoTelemetria,maquinasListadoBackups,sistemaModalSubtitle,sistemaModalCloseBTN,entidadesListadoUsoMaquinas,maquinasListadoNotificaciones,sistemaUsoWhatsapp,Config_motorEmail,Config_motorMap,idOpcionesGen_39,idOpcionesGen_40',
+            'ValidarEntero'              => 'Sistema_idCiudad,Sistema_idComuna,Config_IA_Provider,Config_IA_Uso,Config_IA_UsoCache,AsistenteIA_Uso,AsistenteIA_Timeout,AsistenteIA_MaxTokens,AsistenteIA_RateMax,AsistenteIA_Modo,Config_Principal_Meteo,Config_Principal_Radio,Config_Principal_Feed,usuariosPermisosBodegas,usuariosPermisosMaquinas,Sistema_idTema,KanbanTareasUsoTareas,KanbanTareasAdminTabIndepend,entidadesListadoVerCargas,entidadesListadoVerContactos,entidadesListadoVerDocumentos,productosListadoVerDocumentos,serviciosListadoVerDocumentos,entidadesListadoUsoPassword,gestionDocumentosUsoBodega,entidadesListadoUsoPlanes,entidadesListadoUsoUsuarios,maquinasListadoVerDocumentos,maquinasListadoComponentes,maquinasListadoTelemetria,maquinasListadoBackups,sistemaModalSubtitle,sistemaModalCloseBTN,entidadesListadoUsoMaquinas,maquinasListadoNotificaciones,sistemaUsoWhatsapp,Config_motorEmail,Config_motorMap,idOpcionesGen_39,idOpcionesGen_40',
             'ValidarRut'                 => 'Sistema_Rut,RepresentanteRut',
             'ValidarPatente'             => '',
             'ValidarFecha'               => '',
@@ -705,6 +740,11 @@ class coreSistema extends ControllerBase {
                 'Config_IA_Model'           => 255,
                 'Config_IA_Name'            => 255,
                 'Config_IA_Tone'            => 255,
+                'AsistenteIA_Endpoint'      => 255,
+                'AsistenteIA_Model'         => 255,
+                'AsistenteIA_ResponsePath'  => 255,
+                'AsistenteIA_Temperature'   => 5,
+                'AsistenteIA_ModeloLocal'   => 48,
                 'Social_X'                  => 255,
                 'Social_Facebook'           => 255,
                 'Social_Instagram'          => 255,
