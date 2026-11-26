@@ -48,6 +48,7 @@ if($f3->get('SESSION.DataInfo.UserType')==1){
     //Mapas
     $f3->route('GET /Core/Mapas/googleMaps',     'coreMaps->googleMaps');     //Google Maps
     $f3->route('GET /Core/Mapas/leafletMaps',    'coreMaps->leafletMaps');    //Leaflet Maps
+    $f3->route('GET /Core/Mapas/leafletChile',   'coreMaps->leafletChile');   //Leaflet Chile
     //Gráficos
     $f3->route('GET /Core/Graficos/apexcharts',  'coreGraficos->apexcharts');    //Apexcharts
     $f3->route('GET /Core/Graficos/chartjs',     'coreGraficos->chartjs');       //Chartjs

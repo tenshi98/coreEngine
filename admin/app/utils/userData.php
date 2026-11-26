@@ -11,6 +11,11 @@ $f3->route('GET /principal/docMercantilesCompras',                'gestionDocume
 $f3->route('GET /principal/docMercantilesVentas',                 'gestionDocumentosWidgets->pagosPendientesVentas');    // Pagos pendientes de documentos mercantiles (Ventas)
 $f3->route('GET /principal/bodegaStock',                          'bodegasWidgets->stocksProductos');                    // Productos con bajo Stock en las bodegas
 $f3->route('GET /principal/reservas',                             'reservasWidgets->reservasSolicitadas');               // Productos con bajo Stock en las bodegas
+$f3->route('GET /principal/geografiaClientesRegion',                'geografiaWidgets->clientesPorRegion');             // Clientes por Región
+$f3->route('GET /principal/campanaVentasRegion',                   'gestionCampanasWidgets->campanaVentasRegion');    // Ventas de Campañas por Región
+$f3->route('GET /principal/docMercantilesComunas',                 'gestionDocumentosWidgets->facturacionComunas');   // Facturación por Comunas
+$f3->route('GET /principal/asistenteIaUso',                         'asistenteIAWidgets->asistenteIaUso');             // Uso del asistente IA (30 días)
+$f3->route('GET /principal/asistenteIaModelos',                     'asistenteIAWidgets->asistenteIaModelos');         // Modelos locales listos del asistente IA
 
 // Rutas de Widgets Reserva Servicios
 $f3->route('GET /principal/reservaServicios/solicitudesNuevas',     'reservaServiciosWidgets->solicitudesNuevas');     // Solicitudes Nuevas
