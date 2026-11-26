@@ -13,6 +13,11 @@ class FunctionsLocation {
 	//Definiciones
 	private $DataValidations;
 
+	// Directorio de recursos geograficos (admin/public/vendor/geo/), relativo a vendors/application/functions/
+	private const GEO_DIR = __DIR__.'/../../../admin/public/vendor/geo/';
+	// Cache por request de bbox.json y comunas.geojson (null hasta la primera lectura)
+	private static ?array $geoCache = null;
+
 	/******************************************************************************/
     /**
 	 * Inicializa la instancia con el componente de validaciones requerido.
@@ -872,6 +877,123 @@ class FunctionsLocation {
 
     }
 
+    /******************************************************************************/
+    /**
+     * Convierte un CUT de comuna en el idComuna interno usando el catalogo recibido.
+     * Con alias duplicados devuelve el menor idComuna.
+     *
+     * @param string $cut         CUT de 5 digitos (ej: '13101').
+     * @param array  $arrCatalogo Filas con claves idComuna y CodCUT.
+     *
+     * @return int|null idComuna o null si el cut es invalido o no existe.
+     *
+     * @example
+     * ```php
+     * $Location->cutAIdComuna('13101', $arrCatalogo); // Devuelve 70 (ejemplo)
+     * ```
+     */
+    public function cutAIdComuna(string $cut, array $arrCatalogo): ?int {
+
+        /********************** Validaciones   **********************/
+        if (!preg_match('/^[0-9]{5}$/', $cut)) { return null; }
+
+        /********************** Busqueda       **********************/
+        $menor = null;
+        foreach ($arrCatalogo as $fila) {
+            if (!is_array($fila) || !isset($fila['idComuna'], $fila['CodCUT'])) { continue; }
+            if ((string)$fila['CodCUT'] !== $cut) { continue; }
+            $id = (int)$fila['idComuna'];
+            if ($menor === null || $id < $menor) { $menor = $id; }
+        }
+
+        /********************** Retorno datos  **********************/
+        return $menor;
+
+    }
+
+    /******************************************************************************/
+    /**
+     * Convierte un idComuna interno en su CUT usando el catalogo recibido.
+     *
+     * @param int   $idComuna    Identificador interno de la comuna.
+     * @param array $arrCatalogo Filas con claves idComuna y CodCUT.
+     *
+     * @return string|null CodCUT o null si no existe la fila o no tiene CUT.
+     *
+     * @example
+     * ```php
+     * $Location->idComunaACut(70, $arrCatalogo); // Devuelve '13101' (ejemplo)
+     * ```
+     */
+    public function idComunaACut(int $idComuna, array $arrCatalogo): ?string {
+
+        /********************** Busqueda       **********************/
+        foreach ($arrCatalogo as $fila) {
+            if (!is_array($fila) || !isset($fila['idComuna'])) { continue; }
+            if ((int)$fila['idComuna'] !== $idComuna) { continue; }
+            $cut = $fila['CodCUT'] ?? null;
+            /********************** Retorno datos  **********************/
+            return ($cut === null || (string)$cut === '') ? null : (string)$cut;
+        }
+
+        /********************** Retorno datos  **********************/
+        return null;
+
+    }
+
+    /******************************************************************************/
+    /**
+     * Resuelve la comuna que contiene unas coordenadas (prefiltro bbox + punto en poligono).
+     * En una frontera exacta gana la primera candidata (orden de bbox.json).
+     *
+     * @param float|string $lat Latitud del punto.
+     * @param float|string $lng Longitud del punto.
+     *
+     * @return array|null ['cut','comuna','cutProvincia','cutRegion','region'] o null
+     *                    (mar, fuera de rango, no numerico, archivos ausentes).
+     *
+     * @example
+     * ```php
+     * $Location->comunaPorCoordenadas(-33.4489, -70.6693);
+     * // Devuelve ['cut'=>'13101','comuna'=>'Santiago','cutProvincia'=>'131','cutRegion'=>'13','region'=>'...']
+     * ```
+     */
+    public function comunaPorCoordenadas($lat, $lng): ?array {
+
+        /********************** Validaciones   **********************/
+        // coordenadasValidas() declara ?string, por lo que su 'true' llega como '1'
+        $valida = $this->coordenadasValidas($lat, $lng);
+        if ($valida !== true && $valida !== '1') { return null; }
+        $lat = (float)$lat;
+        $lng = (float)$lng;
+
+        $geo = $this->_geoCargarComunas();
+        if ($geo === null) { return null; }
+
+        /********************** Busqueda       **********************/
+        foreach ($geo['bbox'] as $cut => $b) {
+            $cut = (string)$cut;
+            if (!is_array($b) || count($b) < 4) { continue; }
+            if ($lng < $b[0] || $lng > $b[2] || $lat < $b[1] || $lat > $b[3]) { continue; }
+            $feature = $geo['features'][$cut] ?? null;
+            if (!is_array($feature) || !is_array($feature['geometry'] ?? null)) { continue; }
+            if (!$this->_puntoEnGeometria($lng, $lat, $feature['geometry'])) { continue; }
+            $props = $feature['properties'] ?? [];
+            /********************** Retorno datos  **********************/
+            return [
+                'cut'          => $cut,
+                'comuna'       => (string)($props['Comuna'] ?? ''),
+                'cutProvincia' => substr($cut, 0, 3),
+                'cutRegion'    => substr($cut, 0, 2),
+                'region'       => (string)($props['Region'] ?? '')
+            ];
+        }
+
+        /********************** Retorno datos  **********************/
+        return null;
+
+    }
+
     /*******************************************************************************************************************/
 	/*                                                                                                                 */
 	/*                                              Metodos Privados                                                   */
@@ -910,6 +1032,121 @@ class FunctionsLocation {
 		return true;
 
 	}
+
+    /******************************************************************************/
+    /**
+     * Ray casting par-impar: indica si un punto esta dentro de un anillo.
+     *
+     * @param float $lng    Longitud del punto.
+     * @param float $lat    Latitud del punto.
+     * @param array $anillo Lista de posiciones [lng, lat].
+     *
+     * @return bool True si el punto esta dentro del anillo.
+     *
+     * @example
+     * ```php
+     * $this->_puntoEnAnillo(0.5, 0.5, [[0,0],[1,0],[1,1],[0,1],[0,0]]); // Devuelve true
+     * ```
+     */
+    private function _puntoEnAnillo(float $lng, float $lat, array $anillo): bool {
+
+        $dentro = false;
+        $n = count($anillo);
+        for ($i = 0, $j = $n - 1; $i < $n; $j = $i++) {
+            $xi = (float)$anillo[$i][0]; $yi = (float)$anillo[$i][1];
+            $xj = (float)$anillo[$j][0]; $yj = (float)$anillo[$j][1];
+            if ((($yi > $lat) !== ($yj > $lat)) && ($lng < ($xj - $xi) * ($lat - $yi) / ($yj - $yi) + $xi)) {
+                $dentro = !$dentro;
+            }
+        }
+        return $dentro;
+
+    }
+
+    /******************************************************************************/
+    /**
+     * Indica si un punto esta dentro de una geometria Polygon (con huecos) o MultiPolygon.
+     *
+     * @param float $lng      Longitud del punto.
+     * @param float $lat      Latitud del punto.
+     * @param array $geometry Geometria GeoJSON (type y coordinates).
+     *
+     * @return bool True si el punto esta dentro de la geometria.
+     *
+     * @example
+     * ```php
+     * $this->_puntoEnGeometria(0.5, 0.5, ['type'=>'Polygon','coordinates'=>[$anillo]]); // Devuelve true
+     * ```
+     */
+    private function _puntoEnGeometria(float $lng, float $lat, array $geometry): bool {
+
+        $tipo   = $geometry['type'] ?? '';
+        $coords = $geometry['coordinates'] ?? [];
+        if (!is_array($coords)) { return false; }
+
+        if ($tipo === 'Polygon') {
+            $poligonos = [$coords];
+        } elseif ($tipo === 'MultiPolygon') {
+            $poligonos = $coords;
+        } else {
+            return false;
+        }
+
+        foreach ($poligonos as $poligono) {
+            if (!is_array($poligono) || empty($poligono)) { continue; }
+            // Fuera del anillo exterior: siguiente poligono
+            if (!$this->_puntoEnAnillo($lng, $lat, $poligono[0])) { continue; }
+            // Dentro de algun hueco: no pertenece a este poligono
+            $enHueco = false;
+            for ($k = 1, $m = count($poligono); $k < $m; $k++) {
+                if ($this->_puntoEnAnillo($lng, $lat, $poligono[$k])) { $enHueco = true; break; }
+            }
+            if (!$enHueco) { return true; }
+        }
+        return false;
+
+    }
+
+    /******************************************************************************/
+    /**
+     * Lee bbox.json y comunas.geojson una vez por request (cache estatica).
+     * Ante archivo ausente o JSON invalido registra error_log (sin ruta) y devuelve null.
+     *
+     * @return array|null ['bbox'=>[cut=>[minLng,minLat,maxLng,maxLat]], 'features'=>[cut=>feature]] o null.
+     *
+     * @example
+     * ```php
+     * $geo = $this->_geoCargarComunas(); // Devuelve ['bbox'=>[...], 'features'=>[...]] o null
+     * ```
+     */
+    private function _geoCargarComunas(): ?array {
+
+        if (self::$geoCache !== null) { return self::$geoCache; }
+
+        $rawBbox = is_file(self::GEO_DIR.'bbox.json')        ? @file_get_contents(self::GEO_DIR.'bbox.json')        : false;
+        $rawGeo  = is_file(self::GEO_DIR.'comunas.geojson')  ? @file_get_contents(self::GEO_DIR.'comunas.geojson')  : false;
+        if ($rawBbox === false || $rawGeo === false) {
+            error_log('[FunctionsLocation::_geoCargarComunas] recurso geografico ausente o ilegible');
+            return null;
+        }
+
+        $bbox = json_decode($rawBbox, true);
+        $geo  = json_decode($rawGeo, true);
+        if (!is_array($bbox) || !is_array($geo) || !is_array($geo['features'] ?? null)) {
+            error_log('[FunctionsLocation::_geoCargarComunas] recurso geografico con JSON invalido');
+            return null;
+        }
+
+        $features = [];
+        foreach ($geo['features'] as $f) {
+            $cut = $f['properties']['cut'] ?? null;
+            if (is_array($f) && is_string($cut) && $cut !== '') { $features[$cut] = $f; }
+        }
+
+        self::$geoCache = ['bbox' => $bbox, 'features' => $features];
+        return self::$geoCache;
+
+    }
 
 
 
