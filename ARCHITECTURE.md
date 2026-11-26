@@ -190,7 +190,7 @@ Tienen rutas fijas en `admin/app/utils/`: `main`, `root_maquetacion`, `root_plat
 ```text
 admin/app/modules/<modulo>/
 ├── README.md        # documentación del módulo
-├── mcp.php          # opcional: manifiesto MCP (ADR-0011)
+├── configs/         # opcional: configuración propia del módulo (clase de constantes, p. ej. TokensConfig)
 ├── controller/      # <entidad>Listado.php → class <entidad>Listado extends ControllerBase
 ├── views/           # <controlador>-<Sufijo>.php
 ├── installer/       # <modulo>Installer.php → class <modulo>Installer extends ControllerInstaller
@@ -208,7 +208,7 @@ admin/app/modules/<modulo>/
 | `testing/` | Sí, en módulos con installer | Un `<controlador>Testing.php` por controlador. |
 | `widgets/` | No | Solo si el módulo expone widgets de dashboard. |
 | `functions/` | No | Helpers internos del módulo. |
-| `mcp.php` | No | Manifiesto opcional de exposición para el servidor MCP (formato cerrado, falla cerrado si es inválido). |
+| `configs/` | No | Configuración propia del módulo (clases de constantes). Se autocarga como `functions/`; protegida con `.htaccess`. Ejemplo: `tokens_listado/configs/TokensConfig.php`. |
 | `README.md` | Recomendado | Estructura, tablas, rutas y dependencias del módulo. |
 
 ### Ejemplo real: `admin/app/modules/bodegas/`
@@ -406,6 +406,7 @@ Detalle: `docs/architecture/ui/libs.md`.
 | **`FunctionsServerServer.php`** | Estado del servidor: memoria, almacenamiento, variables globales y entorno PHP. |
 | **`FunctionsServerSocial.php`** | Metadatos para plataformas sociales (Facebook, X, Instagram, LinkedIn). |
 | **`FunctionsServerWeb.php`** | Peticiones HTTP, cabeceras, cURL y respuestas JSON. |
+| **`functionExternalData.php`** | Datos de fuentes externas con URL fija (indicadores del SII). |
 | **`UIFormInputs.php`** | Generación dinámica de inputs HTML5 con estilos preconfigurados. |
 | **`UIWidgetsCommon.php`** | Componentes de interfaz comunes: tarjetas, botones, estados, alertas y modales. |
 | **`UIWidgetsGraphics.php`** | Inicialización de gráficos e indicadores de dashboard. |

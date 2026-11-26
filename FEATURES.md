@@ -38,7 +38,7 @@ Qué módulo ve el usuario, en qué carpeta vive, qué resuelve y de qué depend
 | **Campañas** | `campanas` | Campañas de venta: partidas, costos, pérdidas, pagos, cobranza y análisis. | `entidades`, `productos`, `bodegas`, `facturacion`, `cotizaciones`, `reservas_servicios` |
 | **Terceros** | `terceros` | Entidades terceras con máquinas, planes y usuarios. | `entidades`, `servicios`, `maquinas` |
 | **Vehículos** | `vehiculos` | Flota de vehículos, documentos y observaciones. | — |
-| **Tokens y OAuth (MCP)** | `tokens_listado` | Tokens de acceso, clientes OAuth y accesos OAuth del servidor MCP. | — |
+| **Tokens y OAuth (MCP)** | `tokens_listado` | Tokens de acceso con módulos y nivel (ver/editar/crear/borrar), clientes OAuth y accesos OAuth del servidor MCP; autónomo de `admin/MCP`. | — |
 
 **Módulos de soporte.** No son módulos de negocio, pero forman parte del esqueleto de la aplicación.
 
@@ -110,7 +110,7 @@ Derivado de la tabla anterior; sirve para no dejar dependencias sin resolver al 
 
 - `reservas_espacios` → `usuarios` (JOIN contra `usuarios_listado`).
 - `campanas` enruta controladores de `facturacion` (`gestionDocumentos->View_1/View_2`, `gestionDocumentosPagos->*`) y de `bodegas` (`bodegasMovimiento->View_2`).
-- `reservas_servicios` → `vendors/application/functions/FunctionsReservaServicios.php` (ADR-0010, que sustituye a ADR-0005).
+- `reservas_servicios` → `vendors/application/functions_commons/FunctionsReservaServicios.php` (ADR-0010, que sustituye a ADR-0005).
 - Todos los módulos → tablas `core_*` (`core_estados`, `core_ubicacion_*`, `core_permisos_*`, `core_sistemas`).
 
 ---

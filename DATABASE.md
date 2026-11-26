@@ -49,8 +49,8 @@ erDiagram
     core_ubicacion_comunas ||--o{ solicitantes_listado_contactos : "idComuna"
 
     core_temas ||--o{ core_sistemas : "Sistema_idTema"
-    core_config_email ||--o{ core_sistemas : "Config_motorEmail"
-    core_config_map ||--o{ core_sistemas : "Config_motorMap"
+    core_config_email ||--o{ core_sistemas : "Config_Opciones.Config_motorEmail (JSON)"
+    core_config_map ||--o{ core_sistemas : "Config_Opciones.Config_motorMap (JSON)"
 
     %% ----------------------------------------------------
     %% CORE - PERMISOS Y MENÚS
@@ -219,21 +219,13 @@ erDiagram
         string RepresentanteRut
         string RepresentanteFono
         string RepresentanteEmail
-        string Config_API_GoogleMaps
-        int sistemaModalSubtitle
-        int sistemaModalCloseBTN
-        int Config_motorEmail FK
-        int Config_motorMap FK
         double Latitud
         double Longitud
-        int Config_Principal_Meteo
-        int Config_Principal_Radio
-        int Config_Principal_Feed
-        string Config_Principal_FeedURL
         string Social_X
         string Social_Facebook
         string Social_Instagram
         string Social_Linkedin
+        string Config_Opciones "JSON con 41 opciones de configuracion (SystemConfigService)"
     }
 
     core_temas {
@@ -463,6 +455,7 @@ erDiagram
 - **Escrituras transaccionales:** toda escritura de controlador admin es transaccional (ADR-0001).
 - **Read-modify-write:** se bloquea la fila con `lockRowsForUpdate` antes de leer y escribir (ADR-0002).
 - **Índices:** cada índice debe estar justificado por una consulta real (`idx_<tabla>_<cols>`, `uk_<tabla>_<cols>`).
+- **Cambios de esquema posteriores a `install.sql`:** se registran, idempotentes, en `admin/app/modules/installer/files/migrations.sql` y los aplica "Actualizar Modulo" del módulo (p. ej. `tokens_listado_permisos.idLevelLimit`, nivel 1-4 del token por módulo, ADR-0031).
 - **Columnas de cuenta y PII:** el servidor MCP oculta columnas de cuenta y aplica `PII_EXEMPT` / `HIDDEN_COLUMNS` (ADR-0015 y ADR-0016).
 - **Tablas de informes predictivos:** viven en tablas `<modulo>_pred_*` precalculadas (ADR-0020).
 

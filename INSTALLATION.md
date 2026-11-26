@@ -85,7 +85,7 @@ A continuación se detalla la ubicación y los parámetros críticos de cada arc
 |---|---|---|
 | `MySQL_ADMIN` | MySQL principal (administración) | `HOSTNAME`, `USERNAME`, `PASSWORD`, `DATABASE`, `CHARSET` (`utf8mb4`), `PORT` (`3306`) |
 | `MySQL_1` | MySQL de la aplicación | Misma estructura que MySQL_ADMIN |
-| `MySQL_MCP` | MySQL solo lectura del MCP | Mismo estructura, solo lectura |
+| `MySQL_MCP` | MySQL del MCP: lectura y, solo en las tablas que habilite el operador, escritura por nivel (ADR-0031) | Misma estructura |
 | `PostGreSQL_1` | PostgreSQL | `HOSTNAME`, `USERNAME`, `PASSWORD`, `DATABASE`, `PORT` |
 | `SQLite_1` | SQLite | `ROUTE` (ruta absoluta al archivo `.sqlite`) |
 | `MongoDB_1` | MongoDB | `HOST`, `DATABASE` |
@@ -302,7 +302,7 @@ Define las conexiones a los motores soportados. Cada clave toma sus valores de `
 |---|---|---|
 | `MySQL_ADMIN` | MySQL principal (administración) | `HOSTNAME`, `USERNAME`, `PASSWORD`, `DATABASE`, `CHARSET`, `PORT` |
 | `MySQL_1` | MySQL de la aplicación | `HOSTNAME`, `USERNAME`, `PASSWORD`, `DATABASE`, `CHARSET`, `PORT` |
-| `MySQL_MCP` | MySQL de solo lectura del MCP | `HOSTNAME`, `USERNAME`, `PASSWORD`, `DATABASE`, `CHARSET`, `PORT` |
+| `MySQL_MCP` | MySQL del MCP (lectura; escritura solo con los GRANT del operador, `admin/MCP/docs/grants.example.sql`) | `HOSTNAME`, `USERNAME`, `PASSWORD`, `DATABASE`, `CHARSET`, `PORT` |
 | `PostGreSQL_1` | PostgreSQL | `HOSTNAME`, `USERNAME`, `PASSWORD`, `DATABASE`, `PORT` |
 | `SQLite_1` | SQLite | `ROUTE` (ruta absoluta al archivo `.sqlite`) |
 | `MongoDB_1` | MongoDB | `HOST`, `DATABASE` |
@@ -372,6 +372,36 @@ location / {
     try_files $uri $uri/ /index.php?$query_string;
 }
 ```
+
+### 6.x Carpeta `models/` (módulo Asistente IA)
+
+El módulo `asistenteIA` guarda los pesos de los modelos de IA locales en `<raíz de coreEngine>/models/`, hermana de `admin/` y `vendors/`. La ruta se **deriva del código** (no hay opción de configuración) y los archivos se sirven solo por la ruta autenticada `asistenteIA/modelos/listado/archivo/@modelo/<Revision>/<Ruta>`; `models/` no tiene ruta web. El catálogo se llena desde «Modelos locales» (Descargar), hasta **6 GB** en total.
+
+1. **Propietario y permisos.** El usuario del servidor (`www-data`/`apache`) debe poder escribir en `models/`. El módulo crea la carpeta si falta, pero solo si puede escribir en la raíz; en producción es más seguro crearla antes:
+
+   ```bash
+   sudo install -d -o www-data -g www-data -m 0750 /ruta/a/coreEngine/models
+   ```
+
+   `models/` **no puede ser un enlace simbólico** (el módulo lo rechaza) ni estar dentro de `admin/public`, `admin/app`, `admin/security` o `vendors`. Es propia de cada instalación: no se comparte con otros sistemas del servidor.
+2. **`open_basedir`.** Al ser parte del código, la raíz de coreEngine ya queda cubierta por el `open_basedir` de la aplicación. Si lo restringes a `admin/public`, `models/` queda fuera y el módulo lo avisa (la descarga no se inicia).
+3. **Protección `.htaccess` / `index.html`.** «Descargar» y «Verificar» crean (idempotente) `models/.htaccess` (`Options -Indexes` y `Require all denied` / `Deny from all`, Apache 2.2 y 2.4) y `models/index.html` vacío; el `.gitignore` de la raíz conserva ambos y excluye los pesos (`/models/*`). Para que Apache lea ese `.htaccess` el vhost necesita `AllowOverride All` (como mínimo `Options`, `AuthConfig` y `Limit`).
+4. **Servidores que ignoran `.htaccess`.** Con `AllowOverride None`, nginx u hostings que no lo respetan, la única defensa es el `DocumentRoot` y el servidor:
+   - Apunta el `DocumentRoot` a `admin/public/` (como en §6): así `models/` ni siquiera cuelga del docroot.
+   - En nginx añade `location ^~ /models/ { deny all; return 404; }` (ajusta el prefijo si coreEngine vive en un subdirectorio).
+   - En el entorno Docker de desarrollo el `DocumentRoot` es `www/` y `/coreEngine/models/` **sí** sería alcanzable: allí el `.htaccess` es lo único que protege.
+5. **Verificación HTTP OBLIGATORIA tras instalar** (no hay autosonda desde PHP: depende del prefijo y del vhost). Con un modelo ya descargado, las tres peticiones deben dar **403 o 404, nunca 200** ni listado:
+
+   ```bash
+   curl -s -o /dev/null -w "%{http_code}\n" https://<host>/<prefijo>/models/index.html
+   curl -s -o /dev/null -w "%{http_code}\n" https://<host>/<prefijo>/models/
+   curl -s -o /dev/null -w "%{http_code}\n" https://<host>/<prefijo>/models/<Clave>/<archivo>
+   ```
+
+   Repite con cada configuración de servidor/DocumentRoot que uses y anota el resultado. Si alguna da 200, detén el uso del módulo y corrige el servidor antes de descargar nada.
+6. **Despliegues y copias de seguridad.** `models/` puede ocupar hasta 6 GB. Los despliegues que reemplazan el código (`rsync --delete`, releases) deben **preservarla** (`--exclude=/models/`, o un enlace/montaje de la carpeta del release anterior) y las copias de seguridad pueden excluirla porque se vuelve a descargar. Si se reemplaza, los modelos «desaparecen» y hay que descargarlos de nuevo.
+7. **No se comparte.** Cada instalación (coreEngine, power_engine_simyl, simpliVet…) tiene su propia carpeta `models/`; no apuntes varias instalaciones a la misma.
+8. **Cabeceras de los workers de `lib/`.** Las pantallas de sesión van con COEP `require-corp`, así que los `.mjs`/`.js` de `admin/public/vendor/asistente/lib/` deben responder con `Cross-Origin-Embedder-Policy: require-corp` y `Cross-Origin-Resource-Policy: same-origin`. Apache lo hace con `lib/.htaccess` y necesita `mod_headers`; en nginx añade las mismas cabeceras a `/vendor/asistente/lib/`. Verifica: `curl -sI https://<host>/<prefijo>/vendor/asistente/lib/transformers/ort-wasm-simd-threaded.jsep.mjs | grep -i cross-origin` (deben salir ambas).
 
 ---
 
