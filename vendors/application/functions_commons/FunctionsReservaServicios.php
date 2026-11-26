@@ -132,20 +132,24 @@ class FunctionsReservaServicios {
         /************************************/
         // Consulta
         $query = [
-            'data'   => 't.idTarifa, t.idServicio, t.Variante,
-                         COALESCE(NULLIF(t.Etiqueta, \'\'), s.Nombre) AS NombreServicio,
-                         t.Valor, t.DuracionMin, t.idRequiereInspeccion, t.VigenciaDesde, t.VigenciaHasta',
-            'table'  => 'reserva_servicios_tarifas t',
-            'join'   => 'INNER JOIN servicios_listado s ON s.idServicio = t.idServicio',
-            'where'  => 't.idServicio = ? AND t.Variante = ? AND t.Activo = 1
-                         AND t.VigenciaDesde <= ? AND (t.VigenciaHasta IS NULL OR t.VigenciaHasta >= ?)',
+            // QueryBuilder entrecomilla 'table' completo: sin alias en 'table', las columnas se califican con el nombre de la tabla
+            'data'   => 'reserva_servicios_tarifas.idTarifa, reserva_servicios_tarifas.idServicio, reserva_servicios_tarifas.Variante,
+                         COALESCE(NULLIF(reserva_servicios_tarifas.Etiqueta, \'\'), s.Nombre) AS NombreServicio,
+                         reserva_servicios_tarifas.Valor, reserva_servicios_tarifas.DuracionMin, reserva_servicios_tarifas.idRequiereInspeccion,
+                         reserva_servicios_tarifas.VigenciaDesde, reserva_servicios_tarifas.VigenciaHasta',
+            'table'  => 'reserva_servicios_tarifas',
+            'join'   => 'INNER JOIN servicios_listado s ON s.idServicio = reserva_servicios_tarifas.idServicio',
+            'where'  => 'reserva_servicios_tarifas.idServicio = ? AND reserva_servicios_tarifas.Variante = ? AND reserva_servicios_tarifas.Activo = 1
+                         AND reserva_servicios_tarifas.VigenciaDesde <= ?
+                         AND (reserva_servicios_tarifas.VigenciaHasta IS NULL OR reserva_servicios_tarifas.VigenciaHasta >= ?)',
             'params' => [$idServicio, $variante, $fecha, $fecha],
             'group'  => '',
             'having' => '',
-            'order'  => 't.VigenciaDesde DESC, t.idTarifa DESC',
+            'order'  => 'reserva_servicios_tarifas.VigenciaDesde DESC, reserva_servicios_tarifas.idTarifa DESC',
         ];
         $result = $this->queryBuilder->queryRow($query, $this->DBConn);
-        if ($result['status'] !== true) {
+        // queryRow devuelve status true y data vacia cuando no hay fila
+        if ($result['status'] !== true || empty($result['data'])) {
             return $this->fail('No hay tarifa vigente para el servicio seleccionado', 'TARIFA_NO_VIGENTE');
         }
 
@@ -238,17 +242,19 @@ class FunctionsReservaServicios {
         /************************************/
         // Consulta
         $query = [
-            'data'   => 'co.idComuna, co.Recargo, c.Nombre AS Comuna',
-            'table'  => 'reserva_servicios_cobertura co',
-            'join'   => 'INNER JOIN core_ubicacion_comunas c ON c.idComuna = co.idComuna',
-            'where'  => 'co.idComuna = ? AND co.Activo = 1',
+            // QueryBuilder entrecomilla 'table' completo: sin alias en 'table', las columnas se califican con el nombre de la tabla
+            'data'   => 'reserva_servicios_cobertura.idComuna, reserva_servicios_cobertura.Recargo, c.Nombre AS Comuna',
+            'table'  => 'reserva_servicios_cobertura',
+            'join'   => 'INNER JOIN core_ubicacion_comunas c ON c.idComuna = reserva_servicios_cobertura.idComuna',
+            'where'  => 'reserva_servicios_cobertura.idComuna = ? AND reserva_servicios_cobertura.Activo = 1',
             'params' => [$idComuna],
             'group'  => '',
             'having' => '',
             'order'  => '',
         ];
         $result = $this->queryBuilder->queryRow($query, $this->DBConn);
-        if ($result['status'] !== true) {
+        // queryRow devuelve status true y data vacia cuando no hay fila
+        if ($result['status'] !== true || empty($result['data'])) {
             return $this->fail('Comuna fuera de cobertura', 'COMUNA_SIN_COBERTURA');
         }
 
@@ -510,17 +516,21 @@ class FunctionsReservaServicios {
             }
 
             $horaTermino = $this->sumarMinutos($this->normalizarHora($horaInicio), $duracionMin);
+            // Expira se guarda con el reloj de la BD (DATE_ADD(NOW(), ...)) porque todas las
+            // comparaciones usan NOW(): si se calculara en PHP (America/Santiago) con la BD en
+            // otra zona (UTC), la retención nacería vencida (TASK-006.14). El valor devuelto es
+            // solo informativo, en hora de Santiago.
             $expira      = (new DateTime('now', new DateTimeZone(self::ZONA_HORARIA)))
                 ->modify('+'.self::HOLD_MINUTOS.' minutes')
                 ->format('Y-m-d H:i:s');
             $insert = $this->queryBuilder->queryExecute(
                 'INSERT INTO reserva_servicios_bloqueos
                     (idEntidadTrabajador, idReservaServicio, idTipo, Fecha, Hora_Inicio, Hora_Termino, Expira, idUsuario, Motivo)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                 VALUES (?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE), ?, ?)',
                 $this->DBConn,
                 false,
                 false,
-                [$idTrabajador, $idReserva, self::BLOQUEO_RETENCION, $fecha, $this->normalizarHora($horaInicio), $horaTermino, $expira, self::USUARIO_SISTEMA_WEB, 'Retención temporal del portal']
+                [$idTrabajador, $idReserva, self::BLOQUEO_RETENCION, $fecha, $this->normalizarHora($horaInicio), $horaTermino, self::HOLD_MINUTOS, self::USUARIO_SISTEMA_WEB, 'Retención temporal del portal']
             );
             if ($insert['status'] !== true) {
                 $this->DBConn->rollBack();
@@ -968,6 +978,259 @@ class FunctionsReservaServicios {
         $formato = is_numeric($idTipo) ? (self::FORMATO_VALOR_PROMOCION[(int) $idTipo] ?? null) : null;
         $numero = number_format(is_numeric($valor) ? (float) $valor : 0.0, 2, ',', '.');
         return ($formato['prefijo'] ?? '') . $numero . ($formato['sufijo'] ?? '');
+    }
+
+    /******************************************************************************/
+    /**
+     * Lista los servicios activos con sus tarifas vigentes en una fecha.
+     *
+     * Solo trae servicios con `servicios_listado.idEstado = 1`. Las tarifas se
+     * filtran con la misma condición que obtenerTarifaVigente (Activo = 1 y
+     * vigencia a la fecha); si una variante tiene más de una tarifa vigente se
+     * conserva la misma que elegiría obtenerTarifaVigente (VigenciaDesde y
+     * idTarifa más recientes). `ValorDesde` y `DuracionMin` salen de la tarifa
+     * más barata; un servicio sin tarifa vigente devuelve `ValorDesde = null`
+     * (a cotizar), salvo que `$soloConTarifa` sea true, caso en que se omite.
+     *
+     * @param string $fecha         Fecha del servicio en formato Y-m-d.
+     * @param bool   $soloConTarifa Si es true, omite los servicios sin tarifa vigente.
+     *
+     * @return array{status:bool,data:mixed,message:string,error:string|null}
+     *         `data`: lista de `{idServicio, Nombre, Descripcion, Direccion_img,
+     *         ValorDesde, DuracionMin, tarifas: [{idTarifa, Variante, Etiqueta,
+     *         Valor, DuracionMin, idRequiereInspeccion}]}` ordenada por Nombre.
+     *
+     * @example
+     * ```php
+     * $r = $helper->listarServicios('2026-11-05');
+     * foreach ($r['data'] as $servicio) { echo $servicio['Nombre'], ' ', $servicio['ValorDesde']; }
+     * ```
+     */
+    public function listarServicios(string $fecha, bool $soloConTarifa = false): array {
+
+        /************************************/
+        // Validaciones
+        if (!$this->esFechaValida($fecha)) {
+            return $this->fail('Fecha inválida', 'DATOS_INVALIDOS');
+        }
+
+        /************************************/
+        // Consulta: servicios activos y sus tarifas vigentes (LEFT JOIN: el servicio sin tarifa se conserva)
+        $query = [
+            // QueryBuilder entrecomilla 'table' completo: sin alias en 'table', se califica con el nombre de la tabla
+            'data'   => 'servicios_listado.idServicio, servicios_listado.Nombre, servicios_listado.Descripcion, servicios_listado.Direccion_img,
+                         t.idTarifa, t.Variante, t.Etiqueta, t.Valor, t.DuracionMin, t.idRequiereInspeccion',
+            'table'  => 'servicios_listado',
+            'join'   => 'LEFT JOIN reserva_servicios_tarifas t ON t.idServicio = servicios_listado.idServicio AND t.Activo = 1
+                         AND t.VigenciaDesde <= ? AND (t.VigenciaHasta IS NULL OR t.VigenciaHasta >= ?)',
+            'where'  => 'servicios_listado.idEstado = 1',
+            'params' => [$fecha, $fecha],
+            'group'  => '',
+            'having' => '',
+            'order'  => 'servicios_listado.Nombre ASC, servicios_listado.idServicio ASC, t.Variante ASC, t.VigenciaDesde DESC, t.idTarifa DESC',
+            'limit'  => '2000',
+        ];
+        $result = $this->queryBuilder->queryArray($query, $this->DBConn);
+        if ($result['status'] !== true) {
+            return $this->fail('No fue posible consultar los servicios', 'SERVICIOS_CONSULTA');
+        }
+
+        /************************************/
+        // Agrupa las filas por servicio y deja una tarifa por variante
+        $servicios = [];
+        foreach ($result['data'] as $fila) {
+            $idServicio = (int) $fila['idServicio'];
+            if (!isset($servicios[$idServicio])) {
+                $servicios[$idServicio] = [
+                    'idServicio'    => $idServicio,
+                    'Nombre'        => $fila['Nombre'],
+                    'Descripcion'   => $fila['Descripcion'],
+                    'Direccion_img' => $fila['Direccion_img'],
+                    'ValorDesde'    => null,
+                    'DuracionMin'   => null,
+                    'tarifas'       => [],
+                ];
+            }
+            if ($fila['idTarifa'] === null) {
+                continue;
+            }
+            $variante = (string) $fila['Variante'];
+            foreach ($servicios[$idServicio]['tarifas'] as $existente) {
+                if ($existente['Variante'] === $variante) {
+                    continue 2;
+                }
+            }
+            $servicios[$idServicio]['tarifas'][] = [
+                'idTarifa'             => (int) $fila['idTarifa'],
+                'Variante'             => $variante,
+                'Etiqueta'             => (string) $fila['Etiqueta'],
+                'Valor'                => (float) $fila['Valor'],
+                'DuracionMin'          => (int) $fila['DuracionMin'],
+                'idRequiereInspeccion' => (int) $fila['idRequiereInspeccion'],
+            ];
+        }
+
+        /************************************/
+        // ValorDesde y DuracionMin a partir de la tarifa más barata
+        $lista = [];
+        foreach ($servicios as $servicio) {
+            foreach ($servicio['tarifas'] as $tarifa) {
+                if ($servicio['ValorDesde'] === null
+                    || $tarifa['Valor'] < $servicio['ValorDesde']
+                    || ($tarifa['Valor'] === $servicio['ValorDesde'] && $tarifa['DuracionMin'] < $servicio['DuracionMin'])) {
+                    $servicio['ValorDesde']  = $tarifa['Valor'];
+                    $servicio['DuracionMin'] = $tarifa['DuracionMin'];
+                }
+            }
+            if ($soloConTarifa && $servicio['ValorDesde'] === null) {
+                continue;
+            }
+            $lista[] = $servicio;
+        }
+
+        /************************************/
+        // Retorno
+        return $this->ok($lista, 'Servicios listados');
+    }
+
+    /******************************************************************************/
+    /**
+     * Lista las comunas con cobertura activa.
+     *
+     * @return array{status:bool,data:mixed,message:string,error:string|null}
+     *         `data`: lista de `{idComuna, Nombre, Recargo}` ordenada por Nombre.
+     *
+     * @example
+     * ```php
+     * $r = $helper->listarComunasCubiertas();
+     * ```
+     */
+    public function listarComunasCubiertas(): array {
+
+        /************************************/
+        // Consulta
+        $query = [
+            'data'   => 'reserva_servicios_cobertura.idComuna, c.Nombre, reserva_servicios_cobertura.Recargo',
+            'table'  => 'reserva_servicios_cobertura',
+            'join'   => 'INNER JOIN core_ubicacion_comunas c ON c.idComuna = reserva_servicios_cobertura.idComuna',
+            'where'  => 'reserva_servicios_cobertura.Activo = 1',
+            'params' => [],
+            'group'  => '',
+            'having' => '',
+            'order'  => 'c.Nombre ASC, reserva_servicios_cobertura.idComuna ASC',
+            'limit'  => '1000',
+        ];
+        $result = $this->queryBuilder->queryArray($query, $this->DBConn);
+        if ($result['status'] !== true) {
+            return $this->fail('No fue posible consultar las comunas', 'COMUNAS_CONSULTA');
+        }
+
+        /************************************/
+        // Retorno
+        $comunas = [];
+        foreach ($result['data'] as $fila) {
+            $comunas[] = [
+                'idComuna' => (int) $fila['idComuna'],
+                'Nombre'   => $fila['Nombre'],
+                'Recargo'  => (float) $fila['Recargo'],
+            ];
+        }
+        return $this->ok($comunas, 'Comunas cubiertas');
+    }
+
+    /******************************************************************************/
+    /**
+     * Indica si hay un trabajador libre de una comuna en un rango horario.
+     *
+     * Envoltorio público de buscarTrabajadorLibre: respeta la cobertura de la
+     * comuna, las reservas que bloquean agenda, los bloqueos manuales y las
+     * retenciones vigentes. No toma lock (como verificarDisponibilidad): el lock
+     * lo toma crearRetencionTemporal.
+     *
+     * @param int    $idComuna    Comuna del servicio.
+     * @param string $fecha       Fecha en formato Y-m-d.
+     * @param string $horaInicio  Hora de inicio en formato H:i o H:i:s.
+     * @param int    $duracionMin Duración en minutos (mínimo 30).
+     *
+     * @return array{status:bool,data:mixed,message:string,error:string|null}
+     *         `data`: `{idEntidad}`; sin trabajador libre falla con `SIN_TRABAJADOR`.
+     *
+     * @example
+     * ```php
+     * $r = $helper->trabajadorLibre(12, '2026-11-05', '10:00', 120);
+     * if ($r['status']) { $idTrabajador = $r['data']['idEntidad']; }
+     * ```
+     */
+    public function trabajadorLibre(int $idComuna, string $fecha, string $horaInicio, int $duracionMin): array {
+
+        /************************************/
+        // Validaciones
+        if ($idComuna <= 0 || !$this->esFechaValida($fecha) || $duracionMin < 30) {
+            return $this->fail('Datos de disponibilidad inválidos', 'DATOS_INVALIDOS');
+        }
+        $horaInicio = $this->normalizarHora($horaInicio);
+        if ($horaInicio === '') {
+            return $this->fail('Hora de inicio inválida', 'HORA_INVALIDA');
+        }
+        $horaTermino = $this->sumarMinutos($horaInicio, $duracionMin);
+        if ($horaTermino === '' || $horaTermino <= $horaInicio) {
+            return $this->fail('El rango horario no es válido', 'HORA_INVALIDA');
+        }
+
+        /************************************/
+        // Búsqueda (la comuna sin trabajadores falla con SIN_TRABAJADOR)
+        $libre = $this->buscarTrabajadorLibre($fecha, $horaInicio, $horaTermino, $idComuna);
+        if ($libre['status'] !== true) {
+            return $libre;
+        }
+
+        /************************************/
+        // Retorno
+        return $this->ok(['idEntidad' => (int) ($libre['data']['idEntidad'] ?? 0)], 'Trabajador disponible');
+    }
+
+    /******************************************************************************/
+    /**
+     * Libera una retención temporal antes de que expire.
+     *
+     * Borra únicamente la fila con ese `idBloqueo` y `idTipo` = BLOQUEO_RETENCION:
+     * un bloqueo manual con el mismo id no se toca. Es idempotente: si la
+     * retención ya no existe devuelve ok igualmente.
+     *
+     * @param int $idBloqueo Identificador de la retención.
+     *
+     * @return array{status:bool,data:mixed,message:string,error:string|null}
+     *         `data`: `{idBloqueo}`.
+     *
+     * @example
+     * ```php
+     * $helper->liberarRetencion($idBloqueo);
+     * ```
+     */
+    public function liberarRetencion(int $idBloqueo): array {
+
+        /************************************/
+        // Validaciones
+        if ($idBloqueo <= 0) {
+            return $this->fail('Retención inválida', 'DATOS_INVALIDOS');
+        }
+
+        /************************************/
+        // Borrado acotado al tipo retención
+        $result = $this->queryBuilder->queryExecute(
+            'DELETE FROM reserva_servicios_bloqueos WHERE idBloqueo = ? AND idTipo = ?',
+            $this->DBConn,
+            false,
+            false,
+            [$idBloqueo, self::BLOQUEO_RETENCION]
+        );
+        if ($result['status'] !== true) {
+            return $this->fail('No fue posible liberar la retención', 'RETENCION_LIBERAR');
+        }
+
+        /************************************/
+        // Retorno
+        return $this->ok(['idBloqueo' => $idBloqueo], 'Retención liberada');
     }
 
     /*******************************************************************************************************************/
