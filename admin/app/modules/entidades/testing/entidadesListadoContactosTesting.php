@@ -191,6 +191,8 @@ class entidadesListadoContactosTesting extends ControllerBase {
             'arrComuna'         => [['ID1' => 1, 'ID2' => 1, 'Nombre' => 'Providencia']],
             'arrTipoContacto'   => [['ID' => 1, 'Nombre' => 'Comercial']],
             'arrEstado'         => [['ID' => 1, 'Nombre' => 'Activo'], ['ID' => 2, 'Nombre' => 'Inactivo']],
+            'Fnc_WidgetsMaps'   => new UIWidgetsMaps(),
+            'arrGeoCut'         => [['cut' => '13123', 'idCiudad' => 1, 'idComuna' => 1]],
             'rowData'           => [
                 'idContacto'     => 33,
                 'idEntidad'      => 91,
@@ -325,8 +327,8 @@ class entidadesListadoContactosTesting extends ControllerBase {
 
         $this->addCase($results, 'tipoview_modal', substr_count($codigo, 'showVista(2,') === 5,
             'las cuatro vistas deben servirse como modal/parcial con showVista(2,): UpdateList() usa dos (tabla completa y fragmento de filas, ADR-0022)');
-        $this->addCase($results, 'rutavista_resuelta', substr_count($codigo, 'returnRutaVista(__DIR__') === 4,
-            'las vistas no resuelven su ruta con returnRutaVista()');
+        $this->addCase($results, 'rutavista_resuelta', substr_count($codigo, 'returnRutaVista(__DIR__') === 5,
+            'las vistas no resuelven su ruta con returnRutaVista() (5: una por showVista(2,), incluidas las dos de UpdateList, ADR-0022)');
         $this->addCase($results, 'errores_showerror', substr_count($codigo, 'showError(2, $f3, $result)') === 4,
             'las vistas no manejan el fallo de consulta con showError()');
         $this->addCase($results, 'fallback_mergeresponses', substr_count($codigo, 'mergeResponses(') === 4,
@@ -342,14 +344,15 @@ class entidadesListadoContactosTesting extends ControllerBase {
         $this->addCase($results, 'consulta_entidad_existe',
             str_contains($codigo, "'data'    => 'idEntidad, idTipo'") && str_contains($codigo, "'where'   => 'idEntidad = ?'"),
             'New() no verifica que la entidad exista y obtiene su idTipo');
-        foreach (['core_ubicacion_ciudad', 'core_ubicacion_comunas', 'core_tipos_contactos'] as $tabla) {
-            $this->addCase($results, 'catalogo_'.$tabla, substr_count($codigo, "'table'   => '".$tabla."'") === 2,
-                'New() y GetID() deben cargar el catalogo '.$tabla);
+        // core_ubicacion_comunas: New, GetID, getGeoComunasCut y checkComunaEnCiudad (4 usos)
+        foreach (['core_ubicacion_ciudad' => 2, 'core_ubicacion_comunas' => 4, 'core_tipos_contactos' => 2] as $tabla => $usos) {
+            $this->addCase($results, 'catalogo_'.$tabla, substr_count($codigo, "'table'   => '".$tabla."'") === $usos,
+                'se esperaban '.$usos.' usos del catalogo '.$tabla);
         }
         $this->addCase($results, 'catalogo_estados_edicion', substr_count($codigo, "'table'   => 'core_estados'") === 1,
             'GetID() debe cargar el catalogo de estados para la edicion');
         $this->addCase($results, 'tipo_contacto_por_entidad',
-            substr_count($codigo, '$tipo = ($rowData[\'data\'][\'idTipo\'] == 3) ? 1 : 2;') === 2
+            substr_count($codigo, '$tipo = ($rowData[\'data\'][\'idTipo\'] === 3) ? 1 : 2;') === 2
             && substr_count($codigo, "'where'   => 'idTipo = ?'") === 2,
             'New() y GetID() deben filtrar los tipos de contacto segun el tipo de entidad (trabajadores 1, resto 2)');
         $this->addCase($results, 'listado_por_entidad', str_contains($codigo, "'where'   => 'entidades_listado_contactos.idEntidad = ?'"),
@@ -361,8 +364,8 @@ class entidadesListadoContactosTesting extends ControllerBase {
             'View() no consulta el contacto por idContacto');
         $this->addCase($results, 'getid_por_contacto', str_contains($codigo, "'where'   => 'idContacto = ?'") && str_contains($codigo, 'entidades_listado.idTipo'),
             'GetID() no consulta el contacto por idContacto junto al tipo de su entidad');
-        $this->addCase($results, 'consultas_limite', substr_count($codigo, 'ConfigAPP::APP["N_MaxItems"]') === 7 && substr_count($codigo, "'limit'   => \$page['limit']") === 1 && str_contains($codigo, '$this->getPageParams()'),
-            'se esperaban 7 consultas acotadas por N_MaxItems y la de UpdateList() por getPageParams() (carga incremental, ADR-0022)');
+        $this->addCase($results, 'consultas_limite', substr_count($codigo, 'ConfigAPP::APP["N_MaxItems"]') === 8 && substr_count($codigo, "'limit'   => \$page['limit']") === 1 && str_contains($codigo, '$this->getPageParams()'),
+            'se esperaban 8 consultas acotadas por N_MaxItems y la de UpdateList() por getPageParams() (carga incremental, ADR-0022)');
 
         /************************************/
         // Retorno los datos
@@ -451,8 +454,8 @@ class entidadesListadoContactosTesting extends ControllerBase {
             substr_count($codigo, 'Base_transactionCommit()') === 3,
             'Insert/Update/Delete deben confirmar la transaccion');
         $this->addCase($results, 'transaccion_rollback',
-            substr_count($codigo, 'Base_transactionRollback()') === 6,
-            'los seis catch (dos por escritura) revierten la transaccion ante el fallo de la Base');
+            substr_count($codigo, 'Base_transactionRollback()') === 8,
+            'los ocho puntos de rollback (dos por escritura + la comuna fuera de la region en Insert/Update) revierten la transaccion');
         $this->addCase($results, 'transaccion_commit_antes_de_exito',
             strpos($codigo, 'Base_transactionCommit()') < strpos($codigo, 'Response::success('),
             'la confirmacion debe ocurrir antes de responder con exito');
@@ -856,6 +859,58 @@ class entidadesListadoContactosTesting extends ControllerBase {
     }
 
     /******************************************************************************/
+    /*                              SELECTOR GEOGRAFICO                           */
+    /******************************************************************************/
+    /**
+     * Verifica estaticamente el cableado del selector geografico (TASK-007.1): claves arrGeoCut y
+     * Fnc_WidgetsMaps, picker en formNew/formEdit y checkComunaEnCiudad en Insert/Update.
+     *
+     * @return array Resultado por caso
+     */
+    public function pickerGeoTest(){
+
+        $results = [];
+        $ctrl    = $this->fuenteControlador();
+
+        /*====================================*/
+        // Controlador: New y GetID entregan el catalogo CUT y el helper
+        /*====================================*/
+        $this->addCase($results, 'getgeocut_definido', str_contains($ctrl, 'private function getGeoComunasCut('),
+            'falta el metodo privado getGeoComunasCut()');
+        $this->addCase($results, 'arrgeocut_new_getid', substr_count($ctrl, "'arrGeoCut'") === 2,
+            'New() y GetID() deben definir arrGeoCut en $f3->data (encontrados '.substr_count($ctrl, "'arrGeoCut'").', esperados 2)');
+        $this->addCase($results, 'widgetsmaps_new_getid', substr_count($ctrl, "'Fnc_WidgetsMaps'") === 2,
+            'New() y GetID() deben definir Fnc_WidgetsMaps (encontrados '.substr_count($ctrl, "'Fnc_WidgetsMaps'").', esperados 2)');
+
+        /*====================================*/
+        // Vistas: invocan el picker
+        /*====================================*/
+        foreach (['formNew', 'formEdit'] as $vista) {
+            $codigo = $this->codigoFuente($this->rutaModulo('../views/'.self::VISTA_BASE.'-'.$vista.'.php'));
+            $this->addCase($results, 'vista_picker_'.$vista, substr_count($codigo, 'leaFletMap_geo_picker(') === 1,
+                $vista.' debe invocar leaFletMap_geo_picker() una vez');
+        }
+
+        /*====================================*/
+        // Insert/Update: coherencia comuna-region
+        /*====================================*/
+        $this->addCase($results, 'checkcomuna_definido',
+            preg_match('/private function checkComunaEnCiudad\(int \$idCiudad, int \$idComuna\): bool/', $ctrl) === 1,
+            'falta checkComunaEnCiudad(int $idCiudad, int $idComuna): bool');
+        $this->addCase($results, 'checkcomuna_insert_update', substr_count($ctrl, '$this->checkComunaEnCiudad(') === 2,
+            'Insert() y Update() deben llamar a checkComunaEnCiudad (encontradas '.substr_count($ctrl, '$this->checkComunaEnCiudad(').', esperadas 2)');
+        $this->addCase($results, 'checkcomuna_mensaje_400',
+            substr_count($ctrl, "Response::error('La comuna seleccionada no pertenece a la región.', 400)") === 2,
+            'Insert() y Update() deben responder 400 con el mensaje de comuna fuera de la region');
+
+        /************************************/
+        // Retorno los datos
+        return $results;
+
+    }
+
+    /*******************************************************************/
+    /******************************************************************************/
     /*                                 SEGURIDAD                                  */
     /******************************************************************************/
     /**
@@ -912,8 +967,8 @@ class entidadesListadoContactosTesting extends ControllerBase {
         $controlador = $this->fuenteControlador();
         $this->addCase($results, 'controlador_sin_concat_sql', !preg_match('/\.\s*\$_(POST|GET|REQUEST)/', $controlador),
             'el controlador concatena superglobales en una cadena SQL');
-        $this->addCase($results, 'controlador_parametros_preparados', preg_match_all("/'params'\s*=>/", $controlador) === 11,
-            'las 11 consultas deben declarar la clave params (consultas preparadas)');
+        $this->addCase($results, 'controlador_parametros_preparados', preg_match_all("/'params'\s*=>/", $controlador) === 13,
+            'las 13 consultas deben declarar la clave params (consultas preparadas)');
         $this->addCase($results, 'controlador_sin_get', !str_contains($controlador, '$_GET') && !str_contains($controlador, '$_REQUEST'),
             'el controlador lee $_GET/$_REQUEST; solo debe usar $_POST y parametros de ruta cifrados');
 
