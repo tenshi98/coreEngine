@@ -142,6 +142,7 @@ if(isset($data['UserData']['UserType'])&&$data['UserData']['UserType']==1){ ?>
             <li><hr class="dropdown-divider"></li>
             <li><a class="notification-item" href="<?php echo $BASE.'/Core/Mapas/googleMaps'; ?>">    <i class="bi bi-map text-color-grey-dark"></i> Google Maps</a></li>
             <li><a class="notification-item" href="<?php echo $BASE.'/Core/Mapas/leafletMaps'; ?>">   <i class="bi bi-map text-color-grey-dark"></i> Leaflet Maps</a></li>
+            <li><a class="notification-item" href="<?php echo $BASE.'/Core/Mapas/leafletChile'; ?>">  <i class="bi bi-map text-color-grey-dark"></i> Leaflet Chile</a></li>
             <li><hr class="dropdown-divider"></li>
         </ul>
     </li>
