@@ -18,6 +18,12 @@
 
 <script>
     /************************************/
+    // Rota el icono del boton plegar/desplegar segun el estado del collapse
+    $(document).on('show.bs.collapse hide.bs.collapse', '[id^="testsModulo"]', function (e) {
+        var icono = document.querySelector('[data-bs-target="#' + this.id + '"] i');
+        if (icono) { icono.className = (e.type === 'show') ? 'bi bi-chevron-up' : 'bi bi-chevron-down'; }
+    });
+    /************************************/
     // Escape de texto para evitar inyeccion HTML en el modal
     function escTesteo(valor) {
         if (valor === null || valor === undefined) { return ''; }

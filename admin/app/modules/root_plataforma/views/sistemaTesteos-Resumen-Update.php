@@ -13,7 +13,7 @@ if(empty($data['arrModules'])){
     $data['Fnc_WidgetsCommon']->printAlertData(2, 4, 'bi bi-info-circle', 0, $Btn_Text);
 }
 ?>
-<?php foreach ($data['arrModules'] as $module) { ?>
+<?php $IdxMod = 0; foreach ($data['arrModules'] as $module) { $IdxMod++; $IdCollapse = 'testsModulo'.$IdxMod; ?>
     <div class="border rounded p-3 mb-3">
         <div class="d-flex justify-content-between align-items-start">
             <div>
@@ -23,12 +23,16 @@ if(empty($data['arrModules'])){
                 <small class="text-muted"><?php echo htmlspecialchars($module['Descripcion'], ENT_QUOTES, 'UTF-8'); ?></small><br>
                 <small class="text-muted"><code><?php echo htmlspecialchars($module['Module'], ENT_QUOTES, 'UTF-8'); ?></code></small>
             </div>
+            <div class="d-flex gap-2">
             <?php if(!empty($module['Tests'])) { ?>
                 <button type="button" onclick="ejecutarTodasPruebas('<?php echo htmlspecialchars($module['Module'], ENT_QUOTES, 'UTF-8'); ?>', '<?php echo htmlspecialchars($module['Nombre'], ENT_QUOTES, 'UTF-8'); ?>', '<?php echo count($module['Tests']); ?>')" class="btn btn-success btn-sm text-nowrap tooltiplink" data-title="Ejecutar todas las pruebas del modulo"><i class="bi bi-play-fill"></i> Ejecutar todas (<?php echo count($module['Tests']); ?>)</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm text-nowrap tooltiplink" data-bs-toggle="collapse" data-bs-target="#<?php echo $IdCollapse; ?>" aria-expanded="false" aria-controls="<?php echo $IdCollapse; ?>" data-title="Plegar / desplegar pruebas"><i class="bi bi-chevron-down"></i></button>
             <?php } ?>
+            </div>
         </div>
 
         <?php if(!empty($module['Tests'])) { ?>
+            <div class="collapse" id="<?php echo $IdCollapse; ?>">
             <div class="table-responsive mt-2">
                 <table class="table table-sm table-hover">
                     <thead>
@@ -56,6 +60,7 @@ if(empty($data['arrModules'])){
                         <?php $Contador++; } ?>
                     </tbody>
                 </table>
+            </div>
             </div>
         <?php } else {
             // Mensaje
