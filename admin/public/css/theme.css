@@ -1692,6 +1692,11 @@ body::-webkit-scrollbar-thumb {background-color: #aab7cf;}
 /*--------------------------------------------------------------
 # Chat IA
 --------------------------------------------------------------*/
+.IA_Chat .border-top {border-top: 1px solid #dee2e6!important;}
+
+/*--------------------------------------------------------------
+# Chat IA
+--------------------------------------------------------------*/
 .chatIA .main-content .chat-scroll-area .message-wrapper .msg-user {background-color: #f4f4f4;color: #212529;border: 1px solid var(--card-border-color);}
 .chatIA .main-content .chat-scroll-area .message-wrapper .msg-ai {background-color: #ffffff;border: 1px solid var(--card-border-color);}
 .chatIA .main-content .input-container .input-box {background: white;border: 1px solid #e5e5e5;box-shadow: 0 10px 30px rgba(0,0,0,0.05);}
@@ -1714,6 +1719,23 @@ body::-webkit-scrollbar-thumb {background-color: #aab7cf;}
 .cursor-blink {background: var(--btn-primary-bg);}
 
 /*--------------------------------------------------------------
+/* ── PopupModal ──
+--------------------------------------------------------------*/
+/* OVERLAY */
+.PopupModal-overlay {background: rgba(0, 0, 0, 0.5);}
+/* MODAL */
+.PopupModal {background: #fff;box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);}
+/* HEADER */
+.PopupModal-overlay .modal-header {border-bottom: 1px solid #dee2e6;}
+/* FOOTER */
+.PopupModal-overlay .PopupModal-footer {border-top: 1px solid #dee2e6;}
+/* CLOSE BUTTON */
+.PopupModal-overlay .modal-header .btn-close {color: #000;}
+/* BOTONES */
+.PopupModal-overlay .PopupModal-footer .PopupModal-btn-primary {color: #fff;background: #0d6efd;border-color: #0d6efd;}
+.PopupModal-overlay .PopupModal-footer .PopupModal-btn-secondary {color: #fff;background: #6c757d;border-color: #6c757d;}
+
+/*--------------------------------------------------------------
 # Colores dropdown
 --------------------------------------------------------------*/
 .dropdown-item-primary {color: var(--btn-primary-border);}
@@ -1722,3 +1744,116 @@ body::-webkit-scrollbar-thumb {background-color: #aab7cf;}
 .dropdown-item-danger {color: var(--btn-danger-border);}
 .dropdown-item-warning {color: var(--btn-warning-border);}
 .dropdown-item-info {color: var(--btn-info-border);}
+
+/*--------------------------------------------------------------
+/* ── borde lateral ──
+--------------------------------------------------------------*/
+.record-attachment {
+  border-left: 1px solid var(--border-color);
+}
+/*--------------------------------------------------------------
+/* ── nuevos table info ──
+--------------------------------------------------------------*/
+/* ---   quick-meta   --- */
+.quick-meta .meta-row {border-bottom: 1px solid var(--border-color);}
+
+/* ---   summary-item   --- */
+.summary-theme-color-1 { background: var(--box-bg-color);  border: 1px solid var(--box-border-color);}
+.summary-theme-color-2 { background: var(--body-bg2);  border: 1px solid var(--box-border-color);}
+.summary-theme-color-3 { background: var(--body-bg2);  border-bottom: 1px solid var(--box-border-color);}
+.summary-theme-color-1 .summary-icon {  border: 1px solid var(--box-border-color);color: var(--body-color);}
+.summary-theme-color-2 .summary-icon { background: var(--box-bg-color);color: var(--box-border-color);}
+.summary-theme-color-3 .summary-icon { background: var(--box-bg-color);color: var(--box-border-color);}
+.summary-item .summary-content .summary-label {color: var(--bs-secondary-color);}
+.summary-item .summary-content .summary-value {color: var(--text-color02);}
+.summary-item .summary-content .summary-field {color: var(--text-color02);}
+.summary-item .summary-content .summary-field .copy-field {color: var(--text-color04);}
+.summary-item .summary-content .summary-field .copy-field:hover {color: var(--text-color04);background: var(--box-bg-color);}
+
+
+.grouped-field .copy-field {color: var(--text-color04);}
+.grouped-field .copy-field:hover {color: var(--text-color04);background: var(--box-bg-color);}
+
+
+/*--------------------------------------------------------------
+/* ── Titulos ──
+--------------------------------------------------------------*/
+/* ---   summary-title-1   --- */
+.summary-title-1::after {background: var(--border-color);}
+
+/* ---   summary-title-2   --- */
+.summary-title-2.text-base-color01::after {background: var(--text-color01);}
+.summary-title-2.text-base-color02::after {background: var(--text-color02);}
+.summary-title-2.text-base-color03::after {background: var(--text-color03);}
+.summary-title-2.text-base-color04::after {background: var(--text-color04);}
+.summary-title-2.text-base-color05::after {background: var(--text-color05);}
+.summary-title-2.text-base-color06::after {background: var(--text-color06);}
+.summary-title-2.text-base-color07::after {background: var(--text-color07);}
+.summary-title-2.text-base-color08::after {background: var(--text-color08);}
+.summary-title-2.text-base-color09::after {background: var(--text-color09);}
+.summary-title-2.text-base-color10::after {background: var(--text-color10);}
+.summary-title-2.text-base-color11::after {background: var(--text-color11);}
+.summary-title-2.text-base-color12::after {background: var(--text-color12);}
+.summary-title-2.text-base-color13::after {background: var(--text-color13);}
+.summary-title-2.text-base-color14::after {background: var(--text-color14);}
+.summary-title-2.text-base-color15::after {background: var(--text-color15);}
+.summary-title-2.text-base-color16::after {background: var(--text-color16);}
+.summary-title-2.text-muted::after {background: var(--bs-secondary-color);}
+.summary-title-2.text-primary::after {background: var(--btn-primary-bg);}
+.summary-title-2.text-warning::after {background: var(--btn-warning-bg);}
+.summary-title-2.text-danger::after {background: var(--btn-danger-bg);}
+.summary-title-2.text-success::after {background: var(--btn-success-bg);}
+.summary-title-2.text-info::after {background: var(--btn-info-bg);}
+.summary-title-2.text-color-red::after {background: var(--color-red);}
+.summary-title-2.text-color-red-light::after {background: var(--color-red-light);}
+.summary-title-2.text-color-red-dark::after {background: var(--color-red-dark);}
+.summary-title-2.text-color-blue::after {background: var(color-blue);}
+.summary-title-2.text-color-blue-light::after {background: var(--color-blue-light);}
+.summary-title-2.text-color-blue-dark::after {background: var(--color-blue-dark);}
+.summary-title-2.text-color-green::after {background: var(color-green);}
+.summary-title-2.text-color-green-light::after {background: var(--color-green-light);}
+.summary-title-2.text-color-green-dark::after {background: var(--color-green-dark);}
+.summary-title-2.text-color-yellow::after {background: var(--color-yellow);}
+.summary-title-2.text-color-yellow-light::after {background: var(--color-yellow-light);}
+.summary-title-2.text-color-yellow-dark::after {background: var(--color-yellow-dark);}
+.summary-title-2.text-color-dark::after {background: var(--color-dark);}
+.summary-title-2.text-color-dark-light::after {background: var(--color-dark-light);}
+.summary-title-2.text-color-dark-dark::after {background: var(--color-dark-dark);}
+.summary-title-2.text-color-gray::after {background: var(--color-gray);}
+.summary-title-2.text-color-gray-light::after {background: var(--color-gray-light);}
+.summary-title-2.text-color-gray-dark::after {background: var(--color-gray-dark);}
+.summary-title-2.text-color-white::after {background: var(color-white);}
+.summary-title-2.text-color-mdb-text::after {background: var(--color-mdb-text);}
+.summary-title-2.text-color-red-text::after {background: var(--color-red-text);}
+.summary-title-2.text-color-pink-text::after {background: var(--color-pink-text);}
+.summary-title-2.text-color-purple-text::after {background: var(--color-purple-text);}
+.summary-title-2.text-color-deep-purple-text::after {background: var(--color-deep-purple-text);}
+.summary-title-2.text-color-indigo-text::after {background: var(--color-indigo-text);}
+.summary-title-2.text-color-blue-text::after {background: var(--color-blue-text);}
+.summary-title-2.text-color-light-blue-text::after {background: var(--color-light-blue-text);}
+.summary-title-2.text-color-cyan-text::after {background: var(--color-cyan-text);}
+.summary-title-2.text-color-teal-text::after {background: var(--color-teal-text);}
+.summary-title-2.text-color-green-text::after {background: var(--color-green-text);}
+.summary-title-2.text-color-light-green-text::after {background: var(--color-light-green-text);}
+.summary-title-2.text-color-lime-text::after {background: var(--color-lime-text);}
+.summary-title-2.text-color-yellow-text::after {background: var(--color-yellow-text);}
+.summary-title-2.text-color-amber-text::after {background: var(--color-amber-text);}
+.summary-title-2.text-color-orange-text::after {background: var(--color-orange-text);}
+.summary-title-2.text-color-deep-orange-text::after {background: var(--color-deep-orange-text);}
+.summary-title-2.text-color-brown-text::after {background: var(color-brown-text);}
+.summary-title-2.text-color-blue-grey-text::after {background: var(--color-blue-grey-text);}
+.summary-title-2.text-color-grey-text::after {background: var(--color-grey-text);}
+
+/*--------------------------------------------------------------
+/* ── Contenedor de las ventanas ──
+--------------------------------------------------------------*/
+/* ---   CONTENEDOR PRINCIPAL   --- */
+.profile-header {background: #ffffff;border-bottom: 1px solid var(--bs-border-color);}
+/* ---   AVATAR   --- */
+.profile-avatar {background: #ffffff;border: 1px solid #dcdfe3;box-shadow:0 3px 10px rgba(0, 0, 0, .08);}
+/* ---   CONTENEDOR DE LA IMAGEN DEL AVATAR   --- */
+.profile-avatar-inner {background: #e9ecef;}
+/* ---   INFORMACIÓN DEL PERFIL   --- */
+.profile-heading .eyebrow {color: var(--color-red-dark);}
+.profile-heading h1 {color: #29313d;}
+.profile-heading p {color: var(--bs-secondary-color);}
