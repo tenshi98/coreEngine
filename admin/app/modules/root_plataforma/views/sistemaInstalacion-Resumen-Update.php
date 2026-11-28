@@ -7,9 +7,8 @@
 <table class="table">
     <thead>
         <tr>
-            <th scope="col">Item</th>
             <th scope="col">Descripcion</th>
-            <th scope="col">Acciones</th>
+            <th scope="col" style="width: 240px;">Acciones</th>
         </tr>
     </thead>
     <tbody>
@@ -20,13 +19,9 @@
             echo '
             <tr>
                 <td>
-                    <strong>Nombre: </strong><br>
-                    <strong>Descripcion: </strong><br>
-                    <strong>Dependencias: </strong>
-                </td>
-                <td>
-                    <strong>'.$module['Nombre'].'</strong><br>
-                    '.$module['Descripcion'];
+                    <strong>Nombre: '.$module['Nombre'].'</strong><br>
+                    <strong>Descripcion: </strong> '.$module['Descripcion'].'<br>
+                    <strong>Dependencias: </strong>';
                     /************************************/
                     // Verifico si existe
                     if(isset($module['Dependencias'])&&is_array($module['Dependencias'])){
