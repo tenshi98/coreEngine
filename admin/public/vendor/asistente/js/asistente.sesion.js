@@ -142,7 +142,9 @@ function mountTranscriptor(cfg) {
   };
 
   // ── arranque: consentir uso de datos -> (descarga de modelos) -> elegir archivo ──
-  $('consent').onchange = () => { $('start').disabled = !$('consent').checked; };
+  { const sync = () => { $('start').disabled = !$('consent').checked; }; $('consent').onchange = sync; sync();
+    // Restauracion de formularios / atras-adelante / bfcache: el check puede quedar marcado sin `change` y tras el montaje
+    window.addEventListener('pageshow', sync); window.addEventListener('load', sync); setTimeout(sync, 0); }
   let dlDoneBefore = localStorage.getItem('elffuss_tr_dl_done') === '1';
   async function preloadAll() { dlShow('Preparando…'); C.setASRPref(sttSel.value); await C.getASR(); if (C.ASR_USED) sttUsed.textContent = 'Motor: ' + C.ASR_USED.label; await C.getDiar(); dlDone(); }
   $('start').onclick = async () => {
@@ -180,6 +182,9 @@ async function mountAnalisis(cfg) {
   let dlBefore = false; try { dlBefore = localStorage.getItem(dlKey) === '1'; } catch {}
   const sync = () => { $('start').disabled = !$('consent').checked || !instalado; };
   $('consent').onchange = sync; sync();
+  // Al volver a la pantalla (atras/adelante, bfcache o restauracion de formularios) el navegador puede dejar el check marcado sin evento
+  // `change` y despues de este montaje: se vuelve a sincronizar el boton Empezar
+  window.addEventListener('pageshow', sync); window.addEventListener('load', sync); setTimeout(sync, 0);
   if (!instalado) setStatus('El modelo no está descargado: pide a un administrador que lo descargue en el catálogo de modelos.', 'err');
   function askConsent() { return new Promise(res => {
     const list = $('dlList'); list.replaceChildren();
@@ -203,7 +208,8 @@ async function mountAnalisis(cfg) {
   // ── Analizar (TASK-033.12): progreso, cancelacion y resultado en memoria ──
   let resultado = null, ctl = null, saving = false, saved = false;
   const busy = on => { runEl.disabled = on; cancelEl.hidden = !on; progEl.hidden = !on; if (!on) progEl.value = 0; };
-  const updSave = () => { saveEl.hidden = !resultado || saving || saved; };
+  // El boton queda visible tras guardar (deshabilitado y con la confirmacion): si se ocultaba, el usuario no veia que habia guardado
+  const updSave = () => { saveEl.hidden = !resultado; saveEl.disabled = saving || saved; saveEl.textContent = saving ? 'Guardando…' : (saved ? 'Resultado guardado ✓' : 'Guardar resultado'); };
   cancelEl.onclick = () => { if (ctl) ctl.abort(); };
   runEl.onclick = async () => {
     if (ctl) return;
@@ -272,6 +278,7 @@ async function mountOcr(cfg) {
   const instalado = T.ocrDisponible();
   const sync = () => { $('start').disabled = !$('consent').checked || !instalado; };
   $('consent').onchange = sync; sync();
+  window.addEventListener('pageshow', sync); window.addEventListener('load', sync); setTimeout(sync, 0);   // restauracion de formularios / bfcache
   if (!instalado) setStatus('El modelo no está descargado: pide a un administrador que lo descargue en el catálogo de modelos.', 'err');
   $('start').onclick = () => {
     if (!$('consent').checked) { setStatus('Acepta el aviso de uso de datos para empezar.', 'err'); return; }
@@ -340,7 +347,7 @@ export function mount(cfg) {
   const nameOf = c => (TRD.langs[c] || c);
 
   // Selects de idioma: una sola opción, fijada por la conversación (se construyen con DOM, sin innerHTML)
-  for (const [id, code] of [['langA', TRD.langA], ['langB', TRD.langB]]) { $(id).appendChild(new Option(nameOf(code), code)); $(id).value = code; }
+  for (const [id, code] of [['langA', TRD.langA], ['langB', TRD.langB]]) { if (!$(id)) continue; $(id).appendChild(new Option(nameOf(code), code)); $(id).value = code; }
   $('title').textContent = TRD.title;
   if (!window.isSecureContext) setStatus('Esta página no es un contexto seguro: el micrófono requiere HTTPS o localhost.', 'err');
 
@@ -604,7 +611,7 @@ export function mount(cfg) {
         speak(text, lang); });
       return; }
     C.stopSpeakModel(); speak(text, lang); }
-  const trdOnEl = isTrad ? null : $('trdOn'), trdTgtEl = isTrad ? null : $('trdTgt'), trdWarnEl = isTrad ? null : $('trdWarn');
+  const trdOnEl = isTrad ? null : $('trdOn'), trdTgtEl = isTrad ? null : $('trdTgt'), trdWarnEl = isTrad ? null : $('trdWarn');   // Conversaciones usa un solo idioma: sin controles de traduccion en la vista (null)
   const trdSrcOf = tgt => tgt === TRD.langA ? TRD.langB : TRD.langA;
   const trdKeys = (s, t) => (s === 'en' || t === 'en') ? ['opus-mt-' + s + '-' + t] : ['opus-mt-' + s + '-en', 'opus-mt-en-' + t];
   async function trdAvailable(tgt) {
@@ -623,7 +630,7 @@ export function mount(cfg) {
       return out.slice(0, TRD_MAX);
     } catch (e) { trdFailNotice(e); return ''; }
   }
-  if (trdOnEl) {
+  if (trdOnEl && trdTgtEl && trdWarnEl) {
     for (const code of [TRD.langA, TRD.langB]) trdTgtEl.appendChild(new Option(nameOf(code), code));
     trdTgtEl.value = TRD.langB;
     const trdWarn = t => { trdWarnEl.textContent = t; trdWarnEl.hidden = !t; };
@@ -904,7 +911,9 @@ export function mount(cfg) {
   }
 
   // ── flujo de arranque: consentir uso de datos → (descarga de modelos) → conversar ──
-  $('consent').onchange = () => { $('start').disabled = !$('consent').checked; };
+  { const sync = () => { $('start').disabled = !$('consent').checked; }; $('consent').onchange = sync; sync();
+    // Restauracion de formularios / atras-adelante / bfcache: el check puede quedar marcado sin `change` y tras el montaje
+    window.addEventListener('pageshow', sync); window.addEventListener('load', sync); setTimeout(sync, 0); }
   let dlDoneBefore = localStorage.getItem('elffuss_tr_dl_done') === '1';   // ya descargado antes → no preguntar
   async function preloadAll() {
     dlShow('Preparando…');
@@ -919,14 +928,14 @@ export function mount(cfg) {
     dlDone();
   }
   $('start').onclick = async () => {
-    const a = $('langA').value, b = $('langB').value;
+    const a = $('langA').value, b = $('langB') ? $('langB').value : a;   // Conversaciones: un solo idioma (sin langB)
     if (!$('consent').checked) { setStatus('Acepta el aviso de uso de datos para empezar.', 'err'); return; }
-    if (a === b) { alert('Elige dos idiomas distintos.'); return; }
+    if (isTrad && a === b) { alert('Elige dos idiomas distintos.'); return; }
     if (!dlDoneBefore) { if (!(await askConsent())) return; }   // solo pregunta la primera vez
     $('start').disabled = true; sttSel.disabled = true;
     try { await preloadAll(); dlDoneBefore = true; try { localStorage.setItem('elffuss_tr_dl_done', '1'); } catch {} }
     catch (e) { dlDone(); $('start').disabled = false; sttSel.disabled = false; alert('No se pudieron cargar los modelos: ' + e.message); return; }
-    $('pairLabel').textContent = nameOf(a) + '  ⇄  ' + nameOf(b);
+    $('pairLabel').textContent = a === b ? nameOf(a) : nameOf(a) + '  ⇄  ' + nameOf(b);
     $('setup').hidden = true; $('convo').hidden = false;
     convStart();
   };
