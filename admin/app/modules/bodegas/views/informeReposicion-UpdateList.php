@@ -13,7 +13,7 @@ $alertas = [
 ];
 // Ultima ejecucion correcta y sus metricas
 $arrRun   = (isset($data['arrRun']) && is_array($data['arrRun'])) ? $data['arrRun'] : [];
-$metricas = !empty($arrRun['Metricas']) ? json_decode((string) $arrRun['Metricas'], true) : [];
+$metricas = !empty($arrRun['Metricas']) ? json_decode(html_entity_decode((string)$arrRun['Metricas'], ENT_QUOTES | ENT_HTML5, 'UTF-8'), true) : [];
 $metricas = is_array($metricas) ? $metricas : [];
 ?>
 <section class="section" data-aos="fade-up" data-aos-delay="300" data-aos-offset="200" data-aos-duration="500">

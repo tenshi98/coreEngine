@@ -224,23 +224,51 @@ class informeReposicion extends ControllerBase {
         }
 
         /************************************/
+        // Usuario de la sesion y calculo compartido con el cron
+        $arrUserData = $this->getUserData($f3);
+        $res = $this->RecalcularCron((int)$arrUserData['UserID'], $semanas);
+
+        /************************************/
+        // Validacion de errores
+        if ($res['status'] === false) {
+            // Se reporta el error
+            Response::error($res['message'], $res['code']);
+        }
+
+        /************************************/
+        // Respuesta
+        $DataID = $this->Codification->encryptDecrypt('encrypt', (int)$res['data']['idEjecucion']);
+        Response::success('Recalculo completado', [
+            'idEjecucion'    => $DataID['data'],
+            'muestras'       => $res['data']['muestras'],
+            'muestrasOrigen' => $res['data']['muestrasOrigen'],
+            'duracionMs'     => $res['data']['duracionMs'],
+            'metricas'       => $res['data']['metricas'],
+        ]);
+    }
+
+    /*******************************************************************/
+    // RecalcularCron (no enrutado, ADR-0020 enmienda / ADR-0026): mismo calculo que Recalcular
+    // sin sesion, $_POST ni Response. Lo invoca bodegasRecalcularCron::Run (runner CLI).
+    // Devuelve [status, code, message, data]; en exito data['idEjecucion'] va sin cifrar.
+    /*******************************************************************/
+    public function RecalcularCron(int $idUsuario = 0, int $semanas = self::SEMANAS_DEF): array{
+
+        /************************************/
         // Libreria y presupuesto
         if ($this->MachineLearning->loadPhpMl() !== true) {
-            // Se reporta el error
-            Response::error('Error al recalcular', 500);
+            return ['status' => false, 'code' => 500, 'message' => 'Error al recalcular'];
         }
         $t0 = $this->MachineLearning->beginBudget();
 
         /************************************/
         // Ejecucion activa (una por informe)
-        $arrUserData = $this->getUserData($f3);
-        $run = $this->startRun((int)$arrUserData['UserID']);
+        $run = $this->startRun($idUsuario);
 
         /************************************/
         // Validacion de errores
         if ($run['status'] === false) {
-            // Se reporta el error
-            Response::error($run['message'], $run['code']);
+            return ['status' => false, 'code' => $run['code'], 'message' => $run['message']];
         }
         $idEjecucion = (int)$run['idEjecucion'];
 
@@ -252,8 +280,8 @@ class informeReposicion extends ControllerBase {
             /************************************/
             // Validacion de errores
             if ($demanda['status'] === false) {
-                // Se reporta el error
-                Response::error('dataset demanda', 500);
+                $this->failRun($idEjecucion, 'Error al recalcular');
+                return ['status' => false, 'code' => 500, 'message' => 'Error al recalcular'];
             }
             $idsDemanda = array_values(array_unique(array_map('intval', array_column($demanda['data'], 'idProducto'))));
             $stock   = $this->getStockProductos($idsDemanda);
@@ -261,12 +289,12 @@ class informeReposicion extends ControllerBase {
             /************************************/
             // Validacion de errores
             if ($stock['status'] === false) {
-                // Se reporta el error
-                Response::error('dataset stock', 500);
+                $this->failRun($idEjecucion, 'Error al recalcular');
+                return ['status' => false, 'code' => 500, 'message' => 'Error al recalcular'];
             }
             if (!$this->MachineLearning->checkBudget($t0)) {
-                // Se reporta el error
-                Response::error('timeout', 500);
+                $this->failRun($idEjecucion, 'Tiempo agotado');
+                return ['status' => false, 'code' => 500, 'message' => 'Tiempo agotado'];
             }
 
             $result = $this->trainReposicion($demanda['data'], $stock['data'], $semanas, null, (int)($demanda['total'] ?? 0));
@@ -276,8 +304,8 @@ class informeReposicion extends ControllerBase {
             }
             unset($demanda, $stock);
             if (!$this->MachineLearning->checkBudget($t0)) {
-                // Se reporta el error
-                Response::error('timeout', 500);
+                $this->failRun($idEjecucion, 'Tiempo agotado');
+                return ['status' => false, 'code' => 500, 'message' => 'Tiempo agotado'];
             }
 
             $meta = [
@@ -293,27 +321,25 @@ class informeReposicion extends ControllerBase {
             /************************************/
             // Validacion de errores
             if ($saved['status'] === false) {
-                // Se reporta el error
-                Response::error('guardado', 500);
+                $this->failRun($idEjecucion, 'Error al recalcular');
+                return ['status' => false, 'code' => 500, 'message' => 'Error al recalcular'];
             }
         } catch (Throwable $e) {
             $timeout = ($e->getMessage() === 'timeout');
             $this->failRun($idEjecucion, $timeout ? 'Tiempo agotado' : 'Error al recalcular');
             error_log('informeReposicion::Recalcular: '.$e->getMessage());
-            // Se reporta el error
-            Response::error($timeout ? 'Tiempo agotado' : 'Error al recalcular', 500);
+            return ['status' => false, 'code' => 500, 'message' => $timeout ? 'Tiempo agotado' : 'Error al recalcular'];
         }
 
         /************************************/
-        // Respuesta
-        $DataID = $this->Codification->encryptDecrypt('encrypt', $idEjecucion);
-        Response::success('Recalculo completado', [
-            'idEjecucion'    => $DataID['data'],
+        // Resultado
+        return ['status' => true, 'code' => 200, 'message' => 'Recalculo completado', 'data' => [
+            'idEjecucion'    => $idEjecucion,
             'muestras'       => $result['muestras'],
             'muestrasOrigen' => $result['muestrasOrigen'],
             'duracionMs'     => (int)round((microtime(true) - $t0) * 1000),
             'metricas'       => $result['metricas'],
-        ]);
+        ]];
     }
 
     /******************************************************************************/
