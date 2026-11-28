@@ -70,6 +70,7 @@ foreach ($arrDirectory as $x_Directory) {
         $Autoload .= ' ' . $x_Directory . '/' . $list . '/widgets/;';    // Widgets del modulo
         $Autoload .= ' ' . $x_Directory . '/' . $list . '/functions/;';  // Funciones internas del modulo
         $Autoload .= ' ' . $x_Directory . '/' . $list . '/configs/;';    // Configuracion del modulo
+        $Autoload .= ' ' . $x_Directory . '/' . $list . '/cron/;';       // Crons del modulo
     }
 }
 
