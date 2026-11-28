@@ -225,7 +225,7 @@ class informeReposicionTesting extends ControllerBase {
                 if ($m->class === self::CONTROLADOR) { $publicos[] = $m->getName(); }
             }
             sort($publicos);
-            $this->addCase($results, 'metodos_publicos', $publicos === ['Recalcular', 'UpdateList', '__construct', 'exportExcel', 'listAll'],
+            $this->addCase($results, 'metodos_publicos', $publicos === ['Recalcular', 'RecalcularCron', 'UpdateList', '__construct', 'exportExcel', 'listAll'],
                 'metodos publicos: '.implode(',', $publicos));
             foreach (['armarFiltro', 'nombresFiltro', 'getLastRun', 'getDataList', 'getProductos', 'getDatasetDemanda', 'getStockProductos', 'trainReposicion', 'startRun', 'saveRun', 'failRun'] as $privado) {
                 $ok = method_exists(self::CONTROLADOR, $privado) && (new ReflectionMethod(self::CONTROLADOR, $privado))->isPrivate();
@@ -263,7 +263,8 @@ class informeReposicionTesting extends ControllerBase {
     public function recalcularContratoTest(){
         $results = [];
         $codigo  = $this->fuenteControlador();
-        $rec     = $this->cuerpoMetodo($codigo, 'Recalcular');
+        // Recalcular (HTTP) + RecalcularCron (calculo compartido, TASK-010.1.2)
+        $rec     = $this->cuerpoMetodo($codigo, 'Recalcular') . $this->cuerpoMetodo($codigo, 'RecalcularCron');
         $this->addCase($results, 'recalcular_existe', $rec !== '', 'no se encuentra Recalcular');
 
         $posPost  = strpos($rec, "REQUEST_METHOD'] !== 'POST'");
@@ -633,4 +634,143 @@ class informeReposicionTesting extends ControllerBase {
         $this->addCase($results, 'armarFiltro_array_antes_de_string', strpos($arm, 'is_array($_POST[$campo])') !== false && strpos($arm, 'is_array($_POST[$campo])') < strpos($arm, '(string) $_POST'), 'is_array debe comprobarse antes de (string)');
         return $results;
     }
+
+    /******************************************************************************/
+    /*                    RECALCULAR CRON: ARCHIVO CRON (ESTATICO)                */
+    /******************************************************************************/
+    /**
+     * Archivo cron/bodegasRecalcularCron.php: ListDataCron estatico, Run publico que delega en RecalcularCron;
+     * RecalcularCron publico, no estatico, devuelve array, sin enrutar y sin Response/exit/getUserData/$_POST;
+     * Recalcular delega en el. Prueba sobre el fuente (tokens PHP): no escribe en la BD ni ejecuta el calculo.
+     */
+    public function recalcularCronTest(){
+        $results = [];
+        $rutaCron = $this->rutaModulo('../cron/bodegasRecalcularCron.php');
+        $rutaCtl  = $this->rutaModulo('../controller/informeReposicion.php');
+        $srcCron  = is_file($rutaCron) ? (string)file_get_contents($rutaCron) : '';
+        $srcCtl   = is_file($rutaCtl) ? (string)file_get_contents($rutaCtl) : '';
+
+        // Localiza un metodo en el fuente: modificadores, tipo de retorno y tokens del cuerpo (sin comentarios)
+        $metodo = function (string $src, string $nombre): ?array {
+            $tk = token_get_all($src);
+            $n  = count($tk);
+            for ($i = 0; $i < $n; $i++) {
+                if (!is_array($tk[$i]) || $tk[$i][0] !== T_FUNCTION) {
+                    continue;
+                }
+                $j = $i + 1;
+                while ($j < $n && is_array($tk[$j]) && $tk[$j][0] === T_WHITESPACE) { $j++; }
+                if (!isset($tk[$j]) || !is_array($tk[$j]) || $tk[$j][1] !== $nombre) {
+                    continue;
+                }
+                $mod = [];
+                for ($k = $i - 1; $k >= 0; $k--) {
+                    if (is_array($tk[$k]) && $tk[$k][0] === T_WHITESPACE) { continue; }
+                    if (is_array($tk[$k]) && in_array($tk[$k][0], [T_PUBLIC, T_PRIVATE, T_PROTECTED, T_STATIC, T_FINAL, T_ABSTRACT], true)) { $mod[] = $tk[$k][1]; continue; }
+                    break;
+                }
+                $firma = '';
+                for ($k = $j; $k < $n && $tk[$k] !== '{' && $tk[$k] !== ';'; $k++) {
+                    $firma .= is_array($tk[$k]) ? $tk[$k][1] : $tk[$k];
+                }
+                if ($k >= $n || $tk[$k] !== '{') {
+                    return ['mod' => $mod, 'firma' => $firma, 'tokens' => []];
+                }
+                $nivel = 0;
+                $cuerpo = [];
+                for (; $k < $n; $k++) {
+                    $t = $tk[$k];
+                    $txt = is_array($t) ? $t[1] : $t;
+                    if ($txt === '{' || (is_array($t) && in_array($t[0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true))) { $nivel++; }
+                    elseif ($txt === '}') { $nivel--; }
+                    if (!is_array($t) || !in_array($t[0], [T_COMMENT, T_DOC_COMMENT], true)) { $cuerpo[] = $t; }
+                    if ($nivel === 0) { break; }
+                }
+                return ['mod' => $mod, 'firma' => $firma, 'tokens' => $cuerpo];
+            }
+            return null;
+        };
+        $texto = function (array $tokens): string {
+            $s = '';
+            foreach ($tokens as $t) { $s .= is_array($t) ? $t[1] : $t; }
+            return $s;
+        };
+
+        // Archivo cron
+        $this->addCase($results, 'cron_existe', $srcCron !== '' && str_contains($srcCron, 'class bodegasRecalcularCron'), 'falta cron/bodegasRecalcularCron.php o su clase');
+        $ldc = $metodo($srcCron, 'ListDataCron');
+        $this->addCase($results, 'ListDataCron_estatico', $ldc !== null && in_array('public', $ldc['mod'], true) && in_array('static', $ldc['mod'], true), 'ListDataCron debe ser public static');
+        $run = $metodo($srcCron, 'Run');
+        $this->addCase($results, 'Run_publico', $run !== null && in_array('public', $run['mod'], true) && !in_array('static', $run['mod'], true), 'Run debe ser public no estatico');
+        $this->addCase($results, 'Run_llama_RecalcularCron', $run !== null && str_contains($texto($run['tokens']), 'RecalcularCron('), 'Run debe llamar a RecalcularCron');
+
+        // RecalcularCron en el controlador
+        $rc = $metodo($srcCtl, 'RecalcularCron');
+        $this->addCase($results, 'RecalcularCron_existe', $rc !== null && $rc['tokens'] !== [], 'RecalcularCron no existe en informeReposicion');
+        $this->addCase($results, 'RecalcularCron_publico', $rc !== null && in_array('public', $rc['mod'], true) && !in_array('static', $rc['mod'], true), 'RecalcularCron debe ser public y no estatico');
+        $this->addCase($results, 'RecalcularCron_devuelve_array', $rc !== null && preg_match('/\)\s*:\s*array\s*$/', rtrim($rc['firma'])) === 1, 'RecalcularCron debe declarar retorno array');
+
+        // No enrutado: ni el instalador ni los instaladores del modulo lo registran como handler
+        $enrutado = false;
+        foreach (glob($this->rutaModulo('../installer/*.php')) ?: [] as $inst) {
+            if (str_contains((string)file_get_contents($inst), 'RecalcularCron')) {
+                $enrutado = true;
+            }
+        }
+        $this->addCase($results, 'RecalcularCron_no_enrutado', !$enrutado, 'RecalcularCron figura en el instalador (getRouteDefinitions)');
+
+        // Cuerpo limpio de HTTP/sesion
+        $cuerpo = $rc !== null ? $rc['tokens'] : [];
+        $prohibido = [];
+        $nt = count($cuerpo);
+        for ($i = 0; $i < $nt; $i++) {
+            $t = $cuerpo[$i];
+            if (!is_array($t)) { continue; }
+            if ($t[0] === T_EXIT) { $prohibido[] = 'exit'; }
+            if ($t[0] === T_VARIABLE && $t[1] === '$_POST') { $prohibido[] = '$_POST'; }
+            if ($t[0] === T_STRING && $t[1] === 'getUserData') { $prohibido[] = 'getUserData'; }
+            if ($t[0] === T_STRING && $t[1] === 'Response' && ($cuerpo[$i + 1] ?? null) !== null && is_array($cuerpo[$i + 1]) && $cuerpo[$i + 1][0] === T_DOUBLE_COLON) { $prohibido[] = 'Response::'; }
+        }
+        $this->addCase($results, 'RecalcularCron_sin_http', $cuerpo !== [] && $prohibido === [], 'RecalcularCron usa: '.implode(', ', array_unique($prohibido)));
+
+        // Recalcular (HTTP) delega
+        $rec = $metodo($srcCtl, 'Recalcular');
+        $this->addCase($results, 'Recalcular_delega', $rec !== null && str_contains($texto($rec['tokens']), '$this->RecalcularCron('), 'Recalcular debe delegar en $this->RecalcularCron(');
+
+
+        // Hallazgo revision: ningun helper privado alcanzable desde RecalcularCron usa Response/exit (un exit mataria el runner)
+        $rcClase   = new ReflectionClass('informeReposicion');
+        $archivoCt = (string)$rcClase->getFileName();
+        $lineasCt  = is_file($archivoCt) ? (file($archivoCt) ?: []) : [];
+        $conExit   = [];
+        foreach ($rcClase->getMethods(ReflectionMethod::IS_PRIVATE) as $rm) {
+            if ($rm->getDeclaringClass()->getName() !== 'informeReposicion') { continue; }
+            $trozo = '<?php '.implode('', array_slice($lineasCt, $rm->getStartLine() - 1, $rm->getEndLine() - $rm->getStartLine() + 1));
+            $tk    = token_get_all($trozo);
+            foreach ($tk as $i => $t) {
+                if (!is_array($t)) { continue; }
+                if ($t[0] === T_EXIT) { $conExit[] = $rm->getName().':exit'; }
+                if ($t[0] === T_STRING && $t[1] === 'Response' && is_array($tk[$i + 1] ?? null) && $tk[$i + 1][0] === T_DOUBLE_COLON) { $conExit[] = $rm->getName().':Response::'; }
+            }
+        }
+        $this->addCase($results, 'helpers_privados_sin_exit', $conExit === [], 'helpers con Response/exit: '.implode(', ', array_unique($conExit)));
+
+        // Hallazgo revision: todo retorno de error dentro del try de RecalcularCron cierra antes la ejecucion con failRun
+        $cuerpoRc = $this->cuerpoMetodo($srcCtl, 'RecalcularCron');
+        $tIni = strpos($cuerpoRc, 'try {');
+        $tFin = strpos($cuerpoRc, 'catch (Throwable');
+        $bloque = ($tIni !== false && $tFin !== false) ? substr($cuerpoRc, $tIni, $tFin - $tIni) : '';
+        $lineasTry = preg_split('/\R/', $bloque) ?: [];
+        $sinFail = 0; $retornos = 0;
+        foreach ($lineasTry as $n => $lin) {
+            if (str_contains($lin, "return ['status' => false")) {
+                $retornos++;
+                if (!str_contains((string)($lineasTry[$n - 1] ?? ''), 'failRun(')) { $sinFail++; }
+            }
+        }
+        $this->addCase($results, 'RecalcularCron_retornos_con_failRun', $retornos > 0 && $sinFail === 0, $sinFail.' retornos de error dentro del try sin failRun previo');
+
+        return $results;
+    }
 }
+
