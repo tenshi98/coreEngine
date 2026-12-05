@@ -347,10 +347,6 @@ class coreSistema extends ControllerBase {
         }
 
         /************************************/
-        // Se inicia la transacción
-        $this->Base_transactionBegin();
-
-        /************************************/
         //Si hay datos
         if(isset($_POST['Sistema_Direccion'])&&$_POST['Sistema_Direccion']!=''){
             //Se obtiene la direccion
@@ -414,6 +410,10 @@ class coreSistema extends ControllerBase {
                 $_POST['Longitud'] = $result['lon'];
             }
         }
+
+        /************************************/
+        // Se inicia la transacción (lecturas y geocodificación ya resueltas: dentro solo escrituras y su bloqueo)
+        $this->Base_transactionBegin();
 
         /************************************/
         // Las opciones de configuracion se guardan en el JSON Config_Opciones (lee y escribe):
@@ -596,10 +596,6 @@ class coreSistema extends ControllerBase {
         }
 
         /************************************/
-        // Se inicia la transacción
-        $this->Base_transactionBegin();
-
-        /************************************/
         // Restablecer orden por defecto: '[]' (el query builder ignora valores vacios)
         if(isset($_POST['reset']) && $_POST['reset']=='1'){
             $json = '[]';
@@ -647,6 +643,10 @@ class coreSistema extends ControllerBase {
             }
             $json = WidgetsOrderService::encode(array_values($clean));
         }
+
+        /************************************/
+        // Se inicia la transacción
+        $this->Base_transactionBegin();
 
         /************************************/
         // Se genera la query

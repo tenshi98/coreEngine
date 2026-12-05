@@ -289,6 +289,17 @@ class coreSistemaTesting extends ControllerBase {
             'Config_IA_Tone'            => 'Cordial',
             'Config_IA_Uso'             => 2,
             'Config_IA_UsoCache'        => 2,
+            'AsistenteIA_Uso'           => 2,
+            'AsistenteIA_Modo'          => 1,
+            'AsistenteIA_ModeloLocal'   => 'llm-qwen2.5-0.5b',
+            'AsistenteIA_Provider'      => 'anthropic',
+            'AsistenteIA_Endpoint'      => 'https://asistente.example.org/v1',
+            'AsistenteIA_Model'         => 'modelo-asistente-prueba',
+            'AsistenteIA_ApiKeyMask'    => '****1234',
+            'AsistenteIA_Timeout'       => 30,
+            'AsistenteIA_MaxTokens'     => 1024,
+            'AsistenteIA_Temperature'   => '0.5',
+            'AsistenteIA_RateMax'       => 20,
             'usuariosPermisosBodegas'   => 2,
             'usuariosPermisosMaquinas'  => 1,
             'Ciudad'                    => 'Santiago',
@@ -420,10 +431,10 @@ class coreSistemaTesting extends ControllerBase {
         }
 
         /*====================================*/
-        // Contrato de claves: 41 opciones, sin Config_Principal_Widgets
+        // Contrato de claves: 65 opciones (41 de plataforma + 12 AsistenteIA_* + 9 Seguridad_* + 3 AsistenteCorreos_*, TASK-028), sin Config_Principal_Widgets
         /*====================================*/
-        $this->addCase($results, 'claves_41', count(SystemConfigService::KEYS) === 41,
-            'SystemConfigService::KEYS debe declarar las 41 opciones');
+        $this->addCase($results, 'claves_41', count(SystemConfigService::KEYS) === 65,
+            'SystemConfigService::KEYS debe declarar las 65 opciones (41 de la plataforma, 12 del Asistente IA, 9 de Seguridad y sesion y 3 limites del asistente) y declara '.count(SystemConfigService::KEYS));
         $this->addCase($results, 'sin_widgets', !isset(SystemConfigService::KEYS['Config_Principal_Widgets']),
             'Config_Principal_Widgets no debe formar parte del JSON de opciones');
 
@@ -735,7 +746,7 @@ class coreSistemaTesting extends ControllerBase {
         $this->addCase($results, 'resumen_limite_listados', substr_count($resumen, 'ConfigAPP::APP["N_MaxItems"]') === 3,
             'los 3 listados de catalogo deben acotarse con N_MaxItems');
         $this->addCase($results, 'resumen_condicion_estados',
-            str_contains($resumen, "\$rowData['status'] && \$arrCiudad['status'] && \$arrComuna['status'] && \$arrIAProvider['status']"),
+            str_contains($resumen, "\$rowData['status'] === true && \$arrCiudad['status'] === true && \$arrComuna['status'] === true && \$arrIAProvider['status'] === true"),
             'Resumen() no exige que las 4 consultas respondan bien antes de pintar');
         $this->addCase($results, 'resumen_errores_cuatro',
             str_contains($resumen, 'mergeResponses([$rowData,$arrCiudad,$arrComuna,$arrIAProvider])'),
@@ -874,12 +885,13 @@ class coreSistemaTesting extends ControllerBase {
             && str_contains($update, "', Chile'"),
             'Update() no geolocaliza la direccion (comuna, ciudad y pais)');
         $this->addCase($results, 'update_geolocalizacion_condicional',
-            str_contains($update, "isset(\$_POST['Sistema_Direccion'])") && str_contains($update, 'if ($result)'),
+            str_contains($update, "isset(\$_POST['Sistema_Direccion'])") && str_contains($update, "is_array(\$result) && isset(\$result['lat'], \$result['lon'])"),
             'la geolocalizacion debe depender de que haya direccion y de que el resultado exista');
         $this->addCase($results, 'update_transaccion_completa',
-            $this->enOrden($update, ['Base_transactionBegin()', 'Base_update($xParams)', 'failOperation($Response)',
+            $this->enOrden($update, ['Base_transactionBegin()', 'Base_update($xParams)', 'Base_transactionRollback()',
+                                     "Response::error('Error al operar con la Base de Datos', 500, \$Response['error'] ?? '')",
                                      'Base_transactionCommit()', 'Response::success($Response[\'data\'])']),
-            'Update() debe encadenar Begin -> Base_update -> failOperation -> Commit -> success');
+            'Update() debe encadenar Begin -> Base_update -> Rollback + Response::error 500 -> Commit -> success');
         $this->addCase($results, 'update_lecturas_antes_de_transaccion',
             strpos($update, 'Base_GetByID(') !== false
             && strpos($update, 'Base_GetByID(') < strpos($update, 'Base_transactionBegin()'),
@@ -906,9 +918,10 @@ class coreSistemaTesting extends ControllerBase {
         $this->addCase($results, 'delfiles_base', str_contains($del, 'Base_delFiles('),
             'delFiles() no invoca Base_delFiles()');
         $this->addCase($results, 'delfiles_transaccion_completa',
-            $this->enOrden($del, ['Base_transactionBegin()', 'Base_delFiles($xParams)', 'failOperation($Response)',
+            $this->enOrden($del, ['Base_transactionBegin()', 'Base_delFiles($xParams)', 'Base_transactionRollback()',
+                                  "Response::error('Error al operar con la Base de Datos', 500, \$Response['error'] ?? '')",
                                   'Base_transactionCommit()', 'Response::success($Response[\'data\'])']),
-            'delFiles() debe encadenar Begin -> Base_delFiles -> failOperation -> Commit -> success');
+            'delFiles() debe encadenar Begin -> Base_delFiles -> Rollback + Response::error 500 -> Commit -> success');
 
         /*====================================*/
         // WidgetsOrdenSave: validacion previa estricta y columna unica
@@ -958,9 +971,15 @@ class coreSistemaTesting extends ControllerBase {
             && strpos($save, 'Base_transactionBegin()') > strrpos($save, "Response::error('Datos de widgets inv"),
             'las validaciones del JSON deben terminar antes de abrir la transaccion');
         $this->addCase($results, 'save_transaccion_completa',
-            $this->enOrden($save, ['Base_transactionBegin()', 'Base_update($xParams)', 'failOperation($Response)',
+            $this->enOrden($save, ['Base_transactionBegin()', 'Base_update($xParams)', 'Base_transactionRollback()',
+                                   "Response::error('Error al operar con la Base de Datos', 500, \$Response['error'] ?? '')",
                                    'Base_transactionCommit()', 'Response::success($Response[\'data\'])']),
-            'WidgetsOrdenSave() debe encadenar Begin -> Base_update -> failOperation -> Commit -> success');
+            'WidgetsOrdenSave() debe encadenar Begin -> Base_update -> Rollback + Response::error 500 -> Commit -> success');
+        $this->addCase($results, 'transaccion_rollback_explicito',
+            substr_count($update, 'Base_transactionRollback()') === 5 && substr_count($del, 'Base_transactionRollback()') === 2 && substr_count($save, 'Base_transactionRollback()') === 2,
+            'se esperaban 9 Base_transactionRollback() explicitos (Update 5: bloqueo, lectura de opciones, Asistente IA, Base_update y commit; delFiles 2 y WidgetsOrdenSave 2)');
+        $this->addCase($results, 'controlador_sin_failOperation', !str_contains($this->fuenteControlador(), 'failOperation('),
+            'el controlador revierte con Base_transactionRollback() + Response::error(): no debe usar failOperation()');
 
         /************************************/
         // Retorno los datos
@@ -1090,8 +1109,8 @@ class coreSistemaTesting extends ControllerBase {
             $reflector  = new ReflectionMethod(self::INSTALADOR, 'RutaController');
             $reflector->setAccessible(true);
             $cadena     = (string)$reflector->invoke($instalador);
-            $this->addCase($results, 'controladores_declarados', $cadena === '"coreSistema"',
-                'RutaController() devolvio '.$cadena.' y se esperaba "coreSistema"');
+            $this->addCase($results, 'controladores_declarados', $cadena === 'coreSistema',
+                'RutaController() devolvio '.$cadena.' y se esperaba coreSistema (Base_uninstallModule entrecomilla cada nombre)');
         } catch (Throwable $e) {
             $this->addCase($results, 'controladores_declarados', false,
                 'no se pudo leer RutaController() ('.$e->getMessage().')');
@@ -1169,8 +1188,47 @@ class coreSistemaTesting extends ControllerBase {
         $this->addCase($results, 'install_activos', substr_count($install, "'idEstado'       => '1',") === 2,
             'ambos permisos deben instalarse activos');
         $this->addCase($results, 'install_transaccion',
-            $this->enOrden($install, ['Base_transactionBegin()', 'Base_installModule($arrPermisos)', 'Base_transactionCommit()', 'return true']),
-            'InstallModule() debe encadenar Begin -> Base_installModule -> Commit -> return true');
+            $this->enOrden($install, ['Base_transactionBegin()', 'Base_createTable($xParams)', 'Base_queryExecute($xParams)', 'Base_transactionBegin()',
+                                      'Base_installModule($arrPermisos, $DBConn)', 'Base_inTransaction()', 'Base_transactionCommit()', 'return true']),
+            'InstallModule() debe encadenar Begin -> tablas -> indices -> Begin (DML) -> Base_installModule($arrPermisos, $DBConn) -> Base_inTransaction -> Commit -> return true');
+        $this->addCase($results, 'install_dos_transacciones',
+            substr_count($install, 'Base_transactionBegin()') === 2 && substr_count($install, 'Base_transactionCommit()') === 1
+            && substr_count($install, 'Base_transactionRollback()') === 3,
+            'InstallModule() debe abrir 2 transacciones (DDL y permisos: el DDL confirma de forma implicita), confirmar 1 vez y revertir en 3 salidas (tabla, indice y commit)');
+        $this->addCase($results, 'install_tablas_antes_de_permisos',
+            $this->enOrden($install, ['$arrTables        = $this->listTables();', '$arrOptimizations = $this->optimizeTables();', 'foreach ($arrTables as $table)',
+                                      'foreach ($arrOptimizations as $query)', '$arrPermisos[] = [']),
+            'InstallModule() debe crear las tablas y aplicar los indices antes de generar los permisos');
+        $this->addCase($results, 'install_ddl_idempotente',
+            str_contains($this->codigoFuente(__DIR__.'/../../../../../vendors/application/models/QueryBuilder.php'), "'CREATE TABLE IF NOT EXISTS `'"),
+            'Base_createTable() debe crear la tabla con CREATE TABLE IF NOT EXISTS para que reinstalar el modulo sea idempotente');
+        try {
+            $instalador = (new ReflectionClass(self::INSTALADOR))->newInstanceWithoutConstructor();
+            $tablas     = $instalador->listTables();
+            $this->addCase($results, 'listtables_core_idempotencia',
+                is_array($tablas) && count($tablas) === 1 && ($tablas[0]['table'] ?? '') === 'core_idempotencia'
+                && ($tablas[0]['primaryKey'] ?? '') === 'idIdem' && isset($tablas[0]['data'], $tablas[0]['comentario']),
+                'listTables() debe devolver solo la tabla core_idempotencia con primaryKey idIdem');
+            $columnas = ['idIdem', 'idUsuario', 'Clave', 'Ruta', 'HashCuerpo', 'Estado', 'Codigo', 'Respuesta', 'Creacion', 'Expira'];
+            $faltan   = [];
+            foreach ($columnas as $columna) {
+                if (!str_contains((string)($tablas[0]['data'] ?? ''), '`'.$columna.'`')) {
+                    $faltan[] = $columna;
+                }
+            }
+            $this->addCase($results, 'listtables_columnas_idempotencia', $faltan === [],
+                'core_idempotencia no declara las columnas que usa IdempotencyKey: '.implode(', ', $faltan));
+            $indices = $instalador->optimizeTables();
+            $this->addCase($results, 'optimizetables_core_idempotencia',
+                is_array($indices) && count($indices) === 1
+                && str_contains((string)$indices[0], 'ALTER TABLE core_idempotencia')
+                && str_contains((string)$indices[0], 'ADD UNIQUE INDEX IF NOT EXISTS uk_idem_usuario_clave_ruta (idUsuario, Clave, Ruta)')
+                && str_contains((string)$indices[0], 'ADD INDEX IF NOT EXISTS idx_idem_expira (Expira)'),
+                'optimizeTables() debe crear (IF NOT EXISTS) el unico usuario+clave+ruta y el indice por expiracion de core_idempotencia');
+        } catch (Throwable $e) {
+            $this->addCase($results, 'listtables_core_idempotencia', false,
+                'no se pudo leer listTables()/optimizeTables() ('.$e->getMessage().')');
+        }
         $this->addCase($results, 'uninstall_por_controlador',
             str_contains($this->cuerpoMetodo(self::INSTALADOR, 'UninstallModule'), 'Base_uninstallModule($this->RutaController())'),
             'UninstallModule() no desinstala por la lista de controladores');
@@ -1182,6 +1240,84 @@ class coreSistemaTesting extends ControllerBase {
             'ListDataModule() no devuelve Controller y countPermisos');
         $this->addCase($results, 'listdata_instalado_numerico', str_contains($codigo, 'is_numeric($nData1)&&$nData1!=0 ? 1 : 0'),
             'ListDataModule() debe tratar un conteo no numerico como no instalado');
+
+        /************************************/
+        // Retorno los datos
+        return $results;
+
+    }
+
+    /******************************************************************************/
+    /*                    CRON: PURGA DE CLAVES DE IDEMPOTENCIA                   */
+    /******************************************************************************/
+    /**
+     * Verifica por reflexion y fuente el cron `cron/idempotenciaPurgaCron.php` (ADR-0034) SIN ejecutar
+     * `Run()` (borra filas vencidas de `core_idempotencia`): metadatos estaticos validos, `Run` publico
+     * no estatico con retorno array, purga por lotes con `IdempotencyKey::purge()` y ausencia de
+     * `Response`, `exit`, `getUserData` y `$_POST` (el runner CLI no tiene sesion ni HTTP).
+     *
+     * @return array Resultado por caso
+     */
+    public function idempotenciaPurgaCronTest(){
+
+        $results = [];
+        $ruta    = $this->rutaModulo('../cron/idempotenciaPurgaCron.php');
+        $fuente  = $this->codigoFuente($ruta);
+        $this->addCase($results, 'cron_existe', $fuente !== '' && str_contains($fuente, 'class idempotenciaPurgaCron'),
+            'falta cron/idempotenciaPurgaCron.php o su clase idempotenciaPurgaCron');
+        if ($fuente === '') {
+            return $results;
+        }
+        if (!class_exists('idempotenciaPurgaCron', false)) {
+            require_once $ruta;   // sin efectos al cargar el archivo (solo declara la clase)
+        }
+
+        $this->addCase($results, 'cron_ListDataCron_estatico',
+            method_exists('idempotenciaPurgaCron', 'ListDataCron')
+            && (new ReflectionMethod('idempotenciaPurgaCron', 'ListDataCron'))->isPublic()
+            && (new ReflectionMethod('idempotenciaPurgaCron', 'ListDataCron'))->isStatic(),
+            'ListDataCron debe ser public static');
+        $meta = method_exists('idempotenciaPurgaCron', 'ListDataCron') ? idempotenciaPurgaCron::ListDataCron() : [];
+        $this->addCase($results, 'cron_metadatos',
+            is_array($meta) && trim((string)($meta['Nombre'] ?? '')) !== '' && trim((string)($meta['Descripcion'] ?? '')) !== ''
+            && is_int($meta['Timeout'] ?? null) && $meta['Timeout'] > 0,
+            'ListDataCron() debe declarar Nombre, Descripcion y un Timeout entero positivo');
+        $this->addCase($results, 'cron_expresion_valida',
+            preg_match('/^(\S+\s+){4}\S+$/', trim((string)($meta['Expresion'] ?? ''))) === 1,
+            'ListDataCron() debe declarar una expresion cron de 5 campos y declara "'.($meta['Expresion'] ?? '').'"');
+
+        $existeRun = method_exists('idempotenciaPurgaCron', 'Run');
+        $this->addCase($results, 'cron_Run_publico', $existeRun
+            && (new ReflectionMethod('idempotenciaPurgaCron', 'Run'))->isPublic() && !(new ReflectionMethod('idempotenciaPurgaCron', 'Run'))->isStatic(),
+            'Run debe ser public no estatico');
+        if ($existeRun) {
+            $reflector = new ReflectionMethod('idempotenciaPurgaCron', 'Run');
+            $this->addCase($results, 'cron_Run_firma',
+                (string)$reflector->getReturnType() === 'array' && $reflector->getNumberOfParameters() === 1
+                && $reflector->getParameters()[0]->isOptional(),
+                'Run(int $idUsuario = 0) debe declarar retorno array y un unico parametro opcional');
+        }
+        $this->addCase($results, 'cron_purga_por_lotes',
+            str_contains($fuente, 'IdempotencyKey::purge($DBConn, 5000)') && str_contains($fuente, '$i < 100'),
+            'Run debe purgar por lotes de 5000 con un tope de iteraciones (IdempotencyKey::purge)');
+        // Codigo sin comentarios (el docblock del cron menciona justamente lo que no usa)
+        $codigoCron = '';
+        foreach (token_get_all($fuente) as $token) {
+            if (is_array($token) && in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true)) {
+                continue;
+            }
+            $codigoCron .= is_array($token) ? $token[1] : $token;
+        }
+        $this->addCase($results, 'cron_sin_http_ni_sesion',
+            !preg_match('/\bResponse::|\bexit\b|\bdie\s*\(|getUserData|\$_POST|\$_SESSION/', $codigoCron),
+            'el cron no debe usar Response, exit, getUserData, $_POST ni $_SESSION (se ejecuta por CLI)');
+        $this->addCase($results, 'cron_no_enrutado',
+            !str_contains($this->fuenteInstalador(), 'idempotenciaPurgaCron'),
+            'el cron no debe publicarse como ruta en el instalador del modulo');
+        $this->addCase($results, 'helper_purge_publico',
+            class_exists('IdempotencyKey') && method_exists('IdempotencyKey', 'purge')
+            && (new ReflectionMethod('IdempotencyKey', 'purge'))->isStatic() && IdempotencyKey::TABLE === 'core_idempotencia',
+            'IdempotencyKey::purge() debe existir y la tabla del helper debe ser core_idempotencia');
 
         /************************************/
         // Retorno los datos
@@ -1841,8 +1977,8 @@ class coreSistemaTesting extends ControllerBase {
                 (string)($DataCheck['ValidarRut'] ?? '') === 'Sistema_Rut,RepresentanteRut',
                 'dataCheck() no valida los 2 ruts');
             $this->addCase($results, 'datacheck_urls',
-                (string)($DataCheck['ValidarURL'] ?? '') === 'Social_X,Social_Facebook,Social_Instagram,Social_Linkedin',
-                'dataCheck() no valida las 4 redes sociales como URL');
+                (string)($DataCheck['ValidarURL'] ?? '') === 'Social_X,Social_Facebook,Social_Instagram,Social_Linkedin,Contacto_Web,Config_IA_Base_URL,Config_Principal_FeedURL',
+                'dataCheck() no valida como URL las 4 redes sociales, la web de contacto y las URL de IA y feed');
             $this->addCase($results, 'datacheck_largo',
                 (string)($DataCheck['ValidarLargoMinimo'] ?? '') === 'Sistema_Email,Contacto_Email,RepresentanteEmail,Sistema_Nombre,Sistema_Direccion,Contacto_Nombre,RepresentanteNombre'
                 && (int)($DataCheck['ValidarLargoMinimoN'] ?? 0) === 3
@@ -1869,6 +2005,11 @@ class coreSistemaTesting extends ControllerBase {
                     'Config_IA_Model' => 255,
                     'Config_IA_Name' => 255,
                     'Config_IA_Tone' => 255,
+                    'AsistenteIA_Endpoint' => 255,
+                    'AsistenteIA_Model' => 255,
+                    'AsistenteIA_ResponsePath' => 255,
+                    'AsistenteIA_Temperature' => 5,
+                    'AsistenteIA_ModeloLocal' => 48,
                     'Social_X' => 255,
                     'Social_Facebook' => 255,
                     'Social_Instagram' => 255,
@@ -1884,7 +2025,9 @@ class coreSistemaTesting extends ControllerBase {
                 && (string)($DataCheck['ValidarMayusculas'] ?? '') === 'Sistema_Email,Contacto_Email,RepresentanteEmail'
                 && (string)($DataCheck['ValidarDominioEmail'] ?? '') === 'Sistema_Email,Contacto_Email,RepresentanteEmail',
                 'dataCheck() no controla espacios, mayusculas y dominio de los correos');
-            foreach (['ValidarNumero', 'ValidarEntero', 'ValidarPatente', 'ValidarFecha', 'ValidarHora', 'ValidarCoincidencias',
+            $this->addCase($results, 'datacheck_valida_enteros_configuracion', (string)($DataCheck['ValidarEntero'] ?? '') === 'Sistema_idCiudad,Sistema_idComuna,Config_IA_Provider,Config_IA_Uso,Config_IA_UsoCache,AsistenteIA_Uso,AsistenteIA_Timeout,AsistenteIA_MaxTokens,AsistenteIA_RateMax,AsistenteIA_Modo,Config_Principal_Meteo,Config_Principal_Radio,Config_Principal_Feed,usuariosPermisosBodegas,usuariosPermisosMaquinas,Sistema_idTema,KanbanTareasUsoTareas,KanbanTareasAdminTabIndepend,entidadesListadoVerCargas,entidadesListadoVerContactos,entidadesListadoVerDocumentos,productosListadoVerDocumentos,serviciosListadoVerDocumentos,entidadesListadoUsoPassword,gestionDocumentosUsoBodega,entidadesListadoUsoPlanes,entidadesListadoUsoUsuarios,maquinasListadoVerDocumentos,maquinasListadoComponentes,maquinasListadoTelemetria,maquinasListadoBackups,sistemaModalSubtitle,sistemaModalCloseBTN,entidadesListadoUsoMaquinas,maquinasListadoNotificaciones,sistemaUsoWhatsapp,Config_motorEmail,Config_motorMap,idOpcionesGen_39,idOpcionesGen_40',
+                'dataCheck() debe validar como entero exactamente las claves numericas de la empresa y de las opciones de configuracion');
+            foreach (['ValidarNumero', 'ValidarPatente', 'ValidarFecha', 'ValidarHora', 'ValidarCoincidencias',
                       'ValidarPasswordSegura', 'ValidarFechaRango', 'ValidarEdadMinima', 'ValidarJSON', 'ValidarUUID',
                       'ValidarIP', 'ValidarSoloAlfanumerico', 'ValidarSoloLetras', 'encode'] as $inactiva) {
                 $this->addCase($results, 'datacheck_inactiva_'.$inactiva, (string)($DataCheck[$inactiva] ?? 'x') === '',
@@ -1915,10 +2058,10 @@ class coreSistemaTesting extends ControllerBase {
                 'url_sin_esquema'         => ['Social_X', 'no es una url'],
                 'url_con_espacios'        => ['Social_Facebook', 'https://face book.com/x'],
                 'nombre_muy_corto'        => ['Sistema_Nombre', 'Ab'],
-                'nombre_muy_largo'        => ['Sistema_Nombre', str_repeat('a', 61)],
+                'nombre_muy_largo'        => ['Sistema_Nombre', str_repeat('a', 121)],
                 'direccion_muy_corta'     => ['Sistema_Direccion', 'ab'],
-                'direccion_muy_larga'     => ['Sistema_Direccion', str_repeat('d', 61)],
-                'contacto_muy_largo'      => ['Contacto_Nombre', str_repeat('c', 61)],
+                'direccion_muy_larga'     => ['Sistema_Direccion', str_repeat('d', 181)],
+                'contacto_muy_largo'      => ['Contacto_Nombre', str_repeat('c', 121)],
                 'representante_muy_corto' => ['RepresentanteNombre', 'Re'],
             ];
             foreach ($invalidos as $caso => [$campo, $valor]) {
@@ -1932,8 +2075,8 @@ class coreSistemaTesting extends ControllerBase {
             // Limites validos: el borde se acepta
             $limites = [
                 'nombre_largo_minimo'     => ['Sistema_Nombre', 'Abc'],
-                'nombre_largo_maximo'     => ['Sistema_Nombre', str_repeat('a', 60)],
-                'direccion_largo_maximo'  => ['Sistema_Direccion', str_repeat('d', 60)],
+                'nombre_largo_maximo'     => ['Sistema_Nombre', str_repeat('a', 120)],
+                'direccion_largo_maximo'  => ['Sistema_Direccion', str_repeat('d', 180)],
                 'rut_con_k'               => ['Sistema_Rut', '10000013-K'],
                 'url_http'                => ['Social_X', 'http://x.com/prueba'],
             ];
