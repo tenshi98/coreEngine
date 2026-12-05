@@ -36,7 +36,7 @@ class archivosListado extends ControllerFiles {
         $scope = ScopeAccess::grant($f3, $this->controllerName, $this->getArrLevel($f3, $this->controllerName)['LevelAccess'] ?? 0);
 
         // Si el scope es vacío o el nivel es 0, la autorización falló - denegar acceso
-        if ($scope === '' || $this->getArrLevel($f3, $this->controllerName)['LevelAccess'] ?? 0 === 0) {
+        if ($scope === '' || ($this->getArrLevel($f3, $this->controllerName)['LevelAccess'] ?? 0) === 0) {
             // Mostrar mensaje de autorización insuficiente y detener ejecución
             // Esto evita que el usuario vea la pantalla pero no pueda operar
             $f3->error(403, 'Acceso denegado: autorización insuficiente para acceder al explorador de archivos.');
