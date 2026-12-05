@@ -347,13 +347,13 @@ class informeReposicion extends ControllerBase {
     /******************************************************************************/
     /*******************************************************************/
     // Exportar a Excel (.xlsx real, ADR-0021). POST + CSRF central (la ruta ya es POST).
-    // Orden: verbo -> limite -> filtro -> ultima ejecucion -> consulta -> filas -> download().
+    // Orden: verbo -> limite -> filtro -> ultima ejecucion -> consulta -> filas -> downloadExcel().
     /*******************************************************************/
     public function exportExcel($f3, $params = null){
 
         /************************************/
         // Defensa en profundidad: solo POST (la ruta ya lo exige)
-        $Export  = new FunctionsExportExcel();
+        $Export  = new FunctionsExportData();
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             $Export->auditReject($this->controllerName, '', 405);
             Response::error('Método no permitido', 405);
@@ -387,8 +387,8 @@ class informeReposicion extends ControllerBase {
             $Export->auditReject($this->controllerName, '', 500, ['idProducto', 'Alerta']);
             Response::error('No se pudo generar la exportación', 500);
         }
-        // Lectura por bloques hasta N_MaxExportRows (FunctionsExportExcel::maxRows(), ADR-0022)
-        $maxRows = FunctionsExportExcel::maxRows();
+        // Lectura por bloques hasta N_MaxExportRows (FunctionsExportData::maxRows(), ADR-0022)
+        $maxRows = FunctionsExportData::maxRows();
         $arrList = ['status' => true, 'data' => []];
         if (!empty($arrRun['data'])) {
             $arrList = $this->getDataList($filtro['where'], $filtro['params'], (int) $arrRun['data'][0]['idEjecucion'], null, $maxRows);
@@ -440,7 +440,7 @@ class informeReposicion extends ControllerBase {
         /************************************/
         // Descarga: audita (Q11), emite el archivo y termina. Nombre fijo del servidor.
         $userData = $this->getUserData($f3);
-        $Export->download('reposicion_predictiva', [[ 'title' => 'Reposición predictiva', 'columns' => $columns, 'rows' => $rows ]], [
+        $Export->downloadExcel('reposicion_predictiva', [[ 'title' => 'Reposición predictiva', 'columns' => $columns, 'rows' => $rows ]], [
             'filters'   => $this->nombresFiltro($filtro['label']),
             'user'      => (string) ($userData['UserName'] ?? ''),
             'truncated' => $truncated,

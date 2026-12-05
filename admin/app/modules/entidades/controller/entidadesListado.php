@@ -425,13 +425,13 @@ class entidadesListado extends ControllerBase {
         /************************************/
         // Solo POST
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            (new FunctionsExportExcel())->auditReject($this->controllerName, '', 405);
+            (new FunctionsExportData())->auditReject($this->controllerName, '', 405);
             Response::error('Método no permitido', 405);
         }
 
         /************************************/
         // Límite de exportaciones por usuario (1 simultánea + 10/min)
-        $Export = new FunctionsExportExcel();
+        $Export = new FunctionsExportData();
         $userId = (string) ($f3->get('SESSION.DataInfo.UserID') ?: ($_SERVER['REMOTE_ADDR'] ?? '0'));
         $limite = $Export->acquire($userId);
         if ($limite !== '') {
@@ -443,7 +443,7 @@ class entidadesListado extends ControllerBase {
 
         /************************************/
         // Misma consulta que la vista -Exportar (mismo orden) leída por bloques hasta N_MaxExportRows
-        $maxRows = FunctionsExportExcel::maxRows();
+        $maxRows = FunctionsExportData::maxRows();
         $arrList = $this->getDataExport($maxRows);
         if ($arrList['status'] !== true) {
             $Export->release();
@@ -529,7 +529,7 @@ class entidadesListado extends ControllerBase {
         /************************************/
         // Descarga: audita (Q11), emite el archivo y termina. Nombre fijo del servidor.
         $userData = $this->getUserData($f3);
-        $Export->download('Entidades', [[ 'title' => 'Entidades', 'columns' => $columns, 'rows' => $rows ]], [
+        $Export->downloadExcel('Entidades', [[ 'title' => 'Entidades', 'columns' => $columns, 'rows' => $rows ]], [
             'filters'   => [],
             'user'      => (string) ($userData['UserName'] ?? ''),
             'truncated' => $truncated,
