@@ -373,6 +373,14 @@ location / {
 }
 ```
 
+### 6.x Requisitos de los asistentes de IA
+
+- `asistenteCorreos`: PHP ≥ 8.3 y extensiones `sodium` e `intl` (además de `pdo`, `curl`, `mbstring`). Sus librerías ya vienen en `vendors/libs/asistente-correos/vendor/` (no se ejecuta Composer). Binarios opcionales: `tesseract` y `pdftoppm` (poppler-utils) para leer adjuntos escaneados.
+- Crontab por minuto hacia `admin/cron.php` (módulo `cron`) para los 5 jobs del agente; nacen inactivos y se activan desde `cronJobs`.
+- Categorías de permisos: `asistenteIA` usa la 13 y `asistenteCorreos` la 17, y **el installer no las crea**. En una BD nueva, insertar antes de «Actualizar Modulo» la fila 17 de `core_permisos_categorias` (id 17, nombre «Asistente Correos», carpeta `asistenteCorreos`; riesgo R-14, con el INSERT exacto en `projects/asistente-correos/specs/technical.md` §10 y aviso en el README del módulo).
+- Secretos del agente: `ENCODE_KEY_3` cifra las credenciales; si cambia, los secretos guardados quedan inservibles.
+- Tecnologías y funcionamiento: [ARCHITECTURE.md](ARCHITECTURE.md#tecnologías-usadas).
+
 ### 6.x Carpeta `models/` (módulo Asistente IA)
 
 El módulo `asistenteIA` guarda los pesos de los modelos de IA locales en `<raíz de coreEngine>/models/`, hermana de `admin/` y `vendors/`. La ruta se **deriva del código** (no hay opción de configuración) y los archivos se sirven solo por la ruta autenticada `asistenteIA/modelos/listado/archivo/@modelo/<Revision>/<Ruta>`; `models/` no tiene ruta web. El catálogo se llena desde «Modelos locales» (Descargar), hasta **6 GB** en total.
@@ -501,7 +509,9 @@ Se superó el rate limit por IP o por usuario. Revisa `admin/security/rateLimit_
 
 ### 503 al exportar a Excel
 
-Falta alguna extensión PHP exigida por `FunctionsExportExcel::missingExtensions()`. El detalle queda en `error_log`.
+Falta alguna extensión PHP exigida por `FunctionsExportData::missingExtensions()`. El detalle queda en `error_log`.
+
+Requisito PDF (previsto, ADR-0035/ADR-0036; **aún no aplica**): la exportación a PDF cargará `vendors/libs/pdf/vendor/autoload.php`; esa carpeta se añadirá en una fase posterior y hoy no es necesaria.
 
 ### 500 o error interno
 

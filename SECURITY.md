@@ -17,6 +17,7 @@ coreEngine implementa un sistema de gestión de sesiones y acceso centrado en la
 - [IDs cifrados](#ids-cifrados)
 - [Archivos y subidas](#archivos-y-subidas)
 - [Auditoría y errores](#auditoría-y-errores)
+- [Módulos de IA](#módulos-de-ia)
 - [Recomendaciones de despliegue](#recomendaciones-de-despliegue)
 - [Documentación relacionada](#documentación-relacionada)
 
@@ -62,6 +63,9 @@ La seguridad se apoya en mecanismos existentes y transversales; **no se reimplem
 | `UserRepository` | Datos del usuario (`getDataInfo`). |
 | `UserSessionDataService` | Registro y comparación de accesos. |
 | `SessionService` | Validación de sesión. |
+| `PermissionService` | Menú, rutas permitidas y niveles de acceso según el tipo de usuario. |
+| `SecurityPolicyService` | Política de sesión y bloqueo (`Seguridad_*`), publicada en `admin/security/securityPolicy.json`. |
+| `SystemConfigService` | Opciones de plataforma en `core_sistemas.Config_Opciones`. |
 
 ### Anti-enumeración en login
 
@@ -233,6 +237,19 @@ Detalle: `docs/architecture/security/files.md`.
 - `ErrorHandler` registra errores y responde de forma controlada.
 - Archivos de log en `admin/security/`: `error.log`, auditoría y rate limit.
 - Los logs deben tener rotación y permisos restringidos.
+
+---
+
+## Módulos de IA
+
+- **Fuera del MCP:** `asistenteIA`, `asistenteCorreos` y `cron` están excluidos del servidor MCP (ADR-0023, ADR-0026, ADR-0033).
+- **Cifrado de secretos:** `asistenteCorreos` cifra credenciales y tokens OAuth con `sodium_crypto_secretbox` (`Vault`, clave derivada de `ENCODE_KEY_3`); en BD solo se guarda `payload_enc`/`secret_enc`. Cambiar `ENCODE_KEY_3` invalida lo guardado.
+- **Anti-SSRF:** `NetworkGuard` rechaza hosts privados, loopback y link-local en SMTP/IMAP/MCP del cliente (no detecta DNS rebinding); la descarga de modelos solo acepta `huggingface.co`/`*.hf.co` y valida cada redirección.
+- **SQL externo:** `SqlGuard` admite un único SELECT sobre tablas permitidas, sin escrituras ni funciones de archivo.
+- **Rutas públicas** (`/duda`, `/aviso`, `/oauth/*`): enlace firmado con vencimiento y uso único, `RateLimiter` por IP, CSP estricta y `no-store`.
+- **Modelos locales:** `models/` fuera del docroot, servido solo por ruta autenticada con lista blanca (ADR-0029); la `surface` del copiloto se sanea y va en iframe `sandbox`.
+- **Política de sesión:** las claves `Seguridad_*` se editan en `sistemaOpciones` y se publican en `admin/security/securityPolicy.json` (ADR-0033).
+- **R-14:** el installer no crea las categorías de permisos 13 y 17; sin la fila, los permisos quedan sin categoría (ver [INSTALLATION.md](INSTALLATION.md)).
 
 ---
 

@@ -9,6 +9,7 @@ Documento público de arquitectura. La **verdad interna** que usan los agentes v
 - [Visión general](#visión-general)
 - [Principios de diseño](#principios-de-diseño)
 - [Stack tecnológico](#stack-tecnológico)
+- [Tecnologías usadas (asistentes de IA)](#tecnologías-usadas)
 - [¿Por qué Fat-Free Framework?](#por-qué-fat-free-framework)
 - [Patrones de arquitectura](#patrones-de-arquitectura)
 - [Estructura del repositorio](#estructura-del-repositorio)
@@ -30,7 +31,7 @@ coreEngine es una plataforma **multi-sitio** en **PHP 8** sobre **Fat-Free Frame
 
 - **Monolito modular:** un núcleo compartido (`vendors/application/`) y módulos autocontenidos (`admin/app/modules/<modulo>/`).
 - **Backoffice + sitios públicos:** `admin/` y `sites_*/` comparten el mismo núcleo y los mismos patrones.
-- **Sin Composer en la aplicación:** el autoload lo arma el bootstrap con la variable `AUTOLOAD` de F3. La única excepción son las librerías Office vendorizadas en `vendors/libs/` (cada una con su `vendor/` y `composer.lock`).
+- **Sin Composer en la aplicación:** el autoload lo arma el bootstrap con la variable `AUTOLOAD` de F3. Las excepciones son las librerías vendorizadas en `vendors/libs/` con su `vendor/` y `composer.lock`: Office (PhpSpreadsheet, PHPWord, PHPPresentation) y `asistente-correos` (motor del módulo `asistenteCorreos`, PHP ≥ 8.3).
 - **Estilo MVC modular-monolítico:** cada módulo contiene sus controladores, vistas e installer. Modelo lógico: `controller/`, `installer/` y `functions/` opcional; vista: `views/`; controlador: clase que extiende `ControllerBase`.
 
 ---
@@ -54,6 +55,7 @@ coreEngine es una plataforma **multi-sitio** en **PHP 8** sobre **Fat-Free Frame
 | Frontend | Bootstrap 5 + bootstrap-icons/remixicon/boxicons, jQuery 3.7, SweetAlert2, Select2, FullCalendar, ApexCharts/Chart.js/ECharts/Plotly, Leaflet, JS propio (admin/public/js/functions_v2.js, form_functions.js, main.js) |
 | Upload | FileManager multi-driver (Local/S3/GCS/SFTP) en vendors/application/storage/ + SDKs en vendors/libs/ (aws-sdk, gcs-sdk, sftp-sdk/phpseclib, php-ai-sdk, phpdotenv, php-jwt, PhpSpreadsheet, PHPWord, PHPPresentation, predis, php-ml) |
 | Seguridad | SessionService + CsrfToken + ScopeAccess + RateLimiter + AuditLogger + ErrorHandler + BruteForceService + CheckData + QueryBuilder (prepared statements) |
+| IA | Dos módulos: `asistenteIA` (modelos en el navegador + copiloto) y `asistenteCorreos` (agente de correos con Anthropic + MCP). Detalle en [Tecnologías usadas](#tecnologías-usadas) |
 | Arranque | admin/public/index.php + sites_*/public/index.php | Zona: America/Santiago |
 
 | Componente | Tecnología | Propósito |
@@ -75,6 +77,8 @@ coreEngine es una plataforma **multi-sitio** en **PHP 8** sobre **Fat-Free Frame
   - `openssl`: Para cifrado seguro y generación de tokens de seguridad.
   - `json`: Procesamiento de respuestas JSON y tokens JWT.
   - `fileinfo`: Validación de tipos MIME en la subida segura de archivos.
+- **Extensiones y binarios para `asistenteCorreos`:** PHP ≥ 8.3 y `sodium` (Vault de secretos) e `intl`; `pdo`, `curl` y `mbstring` ya listados. Binarios opcionales del servidor: `tesseract` (OCR de adjuntos imagen) y `pdftoppm` (poppler, rasteriza PDF escaneados). Sin ellos esos adjuntos no se leen.
+- **Espacio para `asistenteIA`:** `models/` en la raíz del repo admite hasta 6 GB de modelos locales (~3,7 GB con el catálogo actual descargado); ver [INSTALLATION.md](INSTALLATION.md).
 - **Extensiones para Exportación a Excel Requeridas:**
   - `ctype` y `filter`: Validación y filtrado de datos, comprobación de tipos de caracteres y verificación de valores antes de su procesamiento.
   - `dom`, `libxml`, `simplexml`, `xml`, `xmlreader` y `xmlwriter`: Lectura, generación, análisis y manipulación de estructuras XML utilizadas en documentos y formatos de intercambio de datos.
@@ -88,6 +92,46 @@ coreEngine es una plataforma **multi-sitio** en **PHP 8** sobre **Fat-Free Frame
 - `vendors/libs/PHPWord` **1.4.0** (+ `phpoffice/math 0.3.0`): documentos de texto.
 - `vendors/libs/PHPPresentation` **1.2.0** (+ `phpoffice/common 1.1.0` y su propia `phpspreadsheet 4.5.0`): presentaciones.
 - Son la única excepción a "sin Composer": `vendor/` y `composer.lock` van versionados; no se ejecuta Composer en la aplicación.
+
+---
+
+## Tecnologías usadas
+
+Tecnologías incorporadas por los módulos `asistenteIA` (ADR-0023, 0029, 0030, 0032) y `asistenteCorreos` (ADR-0033, 0026). Las ya descritas en [Stack tecnológico](#stack-tecnológico) y [Tecnologías backend](#tecnologías-backend) solo se enlazan. Versiones y hashes: `admin/public/vendor/asistente/ATRIBUCION.md` y `vendors/libs/asistente-correos/composer.json`.
+
+### Asistente IA (navegador)
+
+| Tecnología | Para qué se usa | Cómo funciona |
+|---|---|---|
+| **transformers.js 3.8.1 + onnxruntime-web** (Apache-2.0 / MIT) | Ejecutar modelos de IA en el navegador (voz, traducción, análisis, copiloto local) | Vendorizado sin editar en `admin/public/vendor/asistente/lib/transformers/`. ONNX corre en WASM (multihilo) o WebGPU; el multihilo exige `crossOriginIsolated`, por eso las pantallas de sesión envían COOP `same-origin` y COEP `require-corp`. Sin aislamiento degrada a un hilo. |
+| **tesseract.js 7** | OCR en el navegador (módulo OCR) | `lib/tesseract/` con el núcleo WASM embebido (variantes simd/relaxedSimd); `workerPath/corePath/langPath` apuntan a rutas locales, sin CDN. Los datos de idioma son modelos del catálogo. |
+| **Modelos locales** (Whisper tiny/base/small, Silero VAD, pyannote-segmentation + wespeaker, opus-mt es/en, NLLB-200 600M, sentimiento y NER multilingües, Qwen2.5-0.5B, SmolLM2-360M, Supertonic-3) | Transcriptor, diarización, Traductor, Análisis de texto, copiloto local y voz | Cada modelo es una entrada del catálogo B6 en `models/<Clave>/`. El navegador los pide a la ruta PHP autenticada `asistenteIA/modelos/listado/archivo/...` (ADR-0029); `models/` no tiene ruta web. Supertonic-3 (OpenRAIL-M) exige aviso de uso (ADR-0032). |
+| **Hugging Face** (descarga) | Poblar `models/` desde «Modelos locales» | `InternalFunctionsAsistenteIAModelos` descarga con revisión fijada por SHA, verifica sha256 incremental, acepta solo `huggingface.co`/`*.hf.co` y valida cada redirección (anti-SSRF, anti-traversal). Tope total 6 GB. |
+| **Copiloto por provider** | Respuestas del copiloto del Traductor | Un solo adaptador con `chat_completions`, `anthropic` o `generic_json`. Modo `AsistenteIA_Modo` remoto, local o auto (ADR-0030). La `surface` devuelta se sanea y se muestra en iframe `sandbox` (ADR-0023). |
+
+### Asistente Correos (servidor)
+
+| Tecnología | Para qué se usa | Cómo funciona |
+|---|---|---|
+| **Anthropic Messages API** | Entender cada correo (extracción y dudas) | `Llm/AnthropicClient` llama a `/v1/messages` por `guzzle`; las instrucciones van con `cache_control: ephemeral` (prompt caching, desde la 2.ª llamada ~10 % del costo). El costo se registra y rige un tope global (`AsistenteCorreos_TopeIAGlobalUsd`). |
+| **MCP JSON-RPC (cliente)** | Cruzar el correo con el sistema del cliente | `Mcp/HttpMcpClient` envía JSON-RPC 2.0 `tools/call` por HTTPS con bearer, en lotes (`batchMax`), con 2 reintentos en 429/5xx. El servidor MCP propio sigue en `admin/MCP/`. |
+| **Gmail API, IMAP y OAuth2** | Leer casillas | `google/apiclient` (Gmail) y `webklex/php-imap` (IMAP); OAuth2 de Google y Microsoft con retorno en `/oauth/*` (rutas guest). Los tokens se guardan cifrados. `MailSender` (SMTP/Gmail/Brevo) ya existía: ver Backend. |
+| **smalot/pdfparser, tesseract_ocr, pdftoppm** | Leer adjuntos | `Attachments/AttachmentReader` extrae texto de PDF; si es escaneado lo rasteriza con `pdftoppm` y aplica el binario `tesseract` vía `thiagoalessio/tesseract_ocr`. |
+| **illuminate/database + SqlGuard** | Consultar la BD externa del cliente (MySQL, PostgreSQL, SQL Server) | `ExternalDb/ExternalConnection` abre la conexión PDO con credenciales cifradas; `SqlGuard` solo admite un SELECT (o WITH…SELECT), sin comentarios, escrituras ni funciones de archivo/sistema, con lista cerrada de tablas. |
+| **Vault (sodium secretbox)** | Cifrar credenciales y secretos | `Support/Vault` usa `sodium_crypto_secretbox` con clave derivada (`ENCODE_KEY_3`) y nonce aleatorio; en BD solo `payload_enc`/`secret_enc`. Sin `ext-sodium` no se cifra ni se guarda. |
+| **Enlaces firmados de un solo uso** | Páginas públicas `/duda` y `/aviso` | `LinkSigner`/`SignedToken` firman el payload con vencimiento; el uso único se aplica en BD. Más `RateLimiter` por IP, CSP estricta, `no-store` y sin JavaScript. |
+| **NetworkGuard** | Evitar SSRF desde los hosts que configura el cliente | Rechaza localhost, loopback, redes privadas, link-local (169.254.169.254), CGNAT y reservadas, también IPv6. Límite conocido: DNS rebinding no se detecta. |
+| **Motor cron (ADR-0026)** | Ejecutar el agente a intervalos | Un crontab por minuto lanza `admin/cron.php`; descubre `asistenteCorreos/cron/*Cron.php` (`Ingest`, `Check`, `Notify`, `Summary`, `Maintenance`). Nacen inactivos. |
+| **guzzle 7/8** | HTTP del motor (Anthropic, MCP, OAuth Microsoft) | Cliente HTTP de `vendors/libs/asistente-correos/vendor/`; `composer.lock` versionado, sin Composer en la aplicación. |
+
+Otras piezas ya existentes que reutilizan los asistentes: `php-ai-sdk` y `FunctionsServerIA` (ver [Librerías y SDKs](#librerías-y-sdks-externos-vendorslibs)).
+
+### Flujos de los asistentes
+
+- **Copiloto**: el navegador manda el turno a `asistenteIASesion::Copilot`. Remoto: el servidor llama al provider configurado. Local: lo responde un LLM del catálogo en el navegador. Auto: local si hay modelo descargado, si no remoto.
+- **Archivos de modelos**: `asistenteIAModelosArchivo` valida la clave contra la lista blanca del catálogo y sirve el archivo del disco con sesión y permiso.
+- **Agente de correos**: `Ingest` lee casillas → entiende con IA (adjuntos, OCR) → `Check` cruza con el sistema del cliente por MCP o BD externa → `DecisionEngine` decide → `Notify` envía avisos y dudas con enlace firmado → `Summary` y `Maintenance` cierran.
+- Límites de seguridad: módulos fuera del MCP, secretos cifrados, política de sesión en `Seguridad_*`; ver [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -139,32 +183,36 @@ Según el módulo y la pantalla, la implementación se apoya en **tres niveles**
 coreEngine/
 ├── admin/                     # Backoffice
 │   ├── app/
-│   │   ├── config/            # ConfigAPP, ConfigDataBase, ConfigMail, ConfigToken, .env, EnvLoader
+│   │   ├── config/            # ConfigAPP, ConfigDataBase, ConfigMail, ConfigToken, .env, .env.example, EnvLoader
+│   │   ├── fonts/             # Fuentes (Lato) usadas al generar imágenes/PDF
 │   │   ├── helpers/           # Servicios transversales (*Service, UserRepository)
-│   │   ├── modules/           # Un directorio por módulo
-│   │   ├── templates/         # Plantillas globales (header/footer, impresión, mail, widgets)
+│   │   ├── modules/           # Un directorio por módulo (26)
+│   │   ├── templates/         # Plantillas globales (header/footer, impresión, mail, formularios, widgets)
 │   │   └── utils/             # Rutas fijas F3 (userAdmin, userData, userGuest, installer, ...)
+│   ├── MCP/                   # Servidor MCP propio (bin/, src/, oauth/, config/, docs/)
 │   ├── public/
 │   │   ├── css/               # Hojas de estilo
 │   │   ├── img/               # Imágenes del backoffice
 │   │   ├── js/                # functions_v2.js, form_functions.js, main.js, jQuery
-│   │   ├── security/          # Rate limit persistido (JSON)
 │   │   ├── upload/            # Archivos subidos por usuarios
-│   │   ├── vendor/            # Librerías frontend
+│   │   ├── vendor/            # Librerías frontend (asistente/: transformers.js, tesseract.js)
 │   │   ├── index.php          # Bootstrap
-│   │   ├── robots.txt
-│   │   └── .htaccess
-│   └── security/              # Logs y rate limit del backoffice
+│   │   └── robots.txt
+│   ├── security/              # Logs de auditoría y errores, rate limit persistido (JSON), caché geo
+│   └── cron.php               # Entrada CLI del runner de crons (crontab por minuto, ADR-0026)
 ├── vendors/
 │   ├── fatfree/               # Framework F3 (terceros, NO modificar)
 │   ├── application/
 │   │   ├── controller/        # ControllerBase, ControllerFiles, ControllerInstaller, ControllerWeb
 │   │   ├── models/            # QueryBuilder, CheckData, MailSender, TemplateRenderer, FileManager, ...
 │   │   ├── functions/         # Functions* (validación, seguridad, fechas...), UI* (widgets)
+│   │   ├── functions_commons/ # Lógica de dominio compartida entre módulos (FunctionsModulosCatalogo, FunctionsReservaServicios)
 │   │   ├── security/          # ErrorHandler, RateLimiter, AuditLogger, CsrfToken, ScopeAccess
 │   │   ├── storage/           # Drivers de almacenamiento (Local, S3, GCS, SFTP)
 │   │   └── utils/             # Database, Request, Response
-│   └── libs/                  # SDKs vendorizados
+│   └── libs/                  # SDKs vendorizados (incl. asistente-correos/)
+├── 1INTEGRAR/                 # Proyectos externos a integrar (origen de los módulos de IA)
+├── models/                    # Pesos de modelos de IA locales (fuera del docroot, ADR-0029)
 ├── sites_*/                   # Sitios públicos (misma estructura app/public/security)
 ├── agents/                    # Roles de IA
 ├── skills/                    # Conocimiento procedural
@@ -173,15 +221,29 @@ coreEngine/
 │   ├── architecture/          # Verdad arquitectónica interna y ADR
 │   ├── history/               # Memoria técnica por cambio
 │   └── change_logs/           # Posts divulgativos por cambio
-├── src/                       # Capturas usadas en la documentación
-├── AGENTS.md
-├── CLAUDE.md
+├── AGENTES.md · AGENTS.md · CLAUDE.md
+├── ARCHITECTURE.md · DATABASE.md · FEATURES.md · INSTALLATION.md · OPERATIONS.md · SECURITY.md
 └── README.md
 ```
 
+### Módulos con carpetas propias
+
+Además de las carpetas estándar (tabla de [Estructura de un módulo](#estructura-de-un-módulo)), algunos módulos llevan carpetas específicas:
+
+| Carpeta | Módulos | Para qué |
+|---|---|---|
+| `cron/` | `asistenteCorreos`, `bodegas`, `campanas`, `reservas_servicios`, `sistema`, `tokens_listado` | Jobs `<Clase>Cron.php` descubiertos por el módulo `cron` (ADR-0026). |
+| `functions/` | `asistenteCorreos`, `asistenteIA`, `campanas`, `cron`, `tokens_listado` | Helpers internos (en `asistenteCorreos`, además `functions/agente/` con el motor). |
+| `configs/` | `tokens_listado` | Clase de constantes del módulo (`TokensConfig`). |
+| `storage/` | `asistenteCorreos` | Archivos privados (`adjuntos`, `logs`, `outbox`, `tmp`), rutas relativas en BD. |
+| `files/` | `installer` | Scripts SQL de instalación (`install.sql`). |
+| `docs/` | `archivos` | Documentación extensa propia del módulo. |
+
+`asistenteIA` usa `models/` de la raíz. ADR: [0023](docs/architecture/decisions/0023-copiloto-configurable-del-asistente-ia.md), [0029](docs/architecture/decisions/0029-modelos-ia-locales-fuera-del-docroot.md), [0030](docs/architecture/decisions/0030-copiloto-local-modo-configurable.md), [0032](docs/architecture/decisions/0032-tts-local-supertonic-3-openrail-m.md), [0033](docs/architecture/decisions/0033-asistente-correos-motor-libs-y-rutas-publicas.md).
+
 ### Módulos sin installer
 
-Tienen rutas fijas en `admin/app/utils/`: `main`, `root_maquetacion`, `root_plataforma`, `installer`.
+Tienen rutas fijas en `admin/app/utils/`: `main`, `root_maquetacion`, `root_plataforma`, `installer`. Los demás módulos registran sus rutas con `getRouteDefinitions()` de su installer.
 
 ---
 
@@ -194,6 +256,7 @@ admin/app/modules/<modulo>/
 ├── controller/      # <entidad>Listado.php → class <entidad>Listado extends ControllerBase
 ├── views/           # <controlador>-<Sufijo>.php
 ├── installer/       # <modulo>Installer.php → class <modulo>Installer extends ControllerInstaller
+├── cron/            # opcional: <Clase>Cron.php con ListDataCron() y Run() (módulo cron, ADR-0026)
 ├── testing/         # <controlador>Testing.php, uno por controlador
 ├── widgets/         # <modulo>Widgets.php + widgets-<tema>.php + widgets-<tema>-update.php
 ├── functions/       # Internal<Fn><Modulo>.php (helpers internos, sin BD ni rutas)
@@ -208,6 +271,7 @@ admin/app/modules/<modulo>/
 | `testing/` | Sí, en módulos con installer | Un `<controlador>Testing.php` por controlador. |
 | `widgets/` | No | Solo si el módulo expone widgets de dashboard. |
 | `functions/` | No | Helpers internos del módulo. |
+| `cron/` | No | Archivos `<Clase>Cron.php` (clase prefijada con el módulo) con `ListDataCron()` y `Run()`; los descubre el módulo `cron` al sincronizar y los ejecuta `admin/cron.php`. Se autocarga; protegida con `.htaccess`. |
 | `configs/` | No | Configuración propia del módulo (clases de constantes). Se autocarga como `functions/`; protegida con `.htaccess`. Ejemplo: `tokens_listado/configs/TokensConfig.php`. |
 | `README.md` | Recomendado | Estructura, tablas, rutas y dependencias del módulo. |
 
@@ -257,7 +321,7 @@ flowchart TD
 |---|---|---|
 | 1 | Configuración | `require` de `ConfigAPP`, `ConfigDataBase`, `ConfigMail`, `ConfigToken`; `.env` vía `EnvLoader`. |
 | 2 | Seguridad inicial | Whitelist de IPs dev, `ErrorHandler::register()`, carga de `RateLimiter`, `CsrfToken`, `ScopeAccess`, `AuditLogger`. |
-| 3 | Autoload | `vendors/application/` (`controller/`, `models/`, `utils/`, `functions/`), `app/helpers/` y, por cada carpeta de `app/modules/`: `controller/`, `installer/`, `testing/`, `widgets/`, `functions/`. |
+| 3 | Autoload | `vendors/application/` (`controller/`, `models/`, `utils/`, `functions/`, `functions_commons/`), `app/helpers/` y, por cada carpeta de `app/modules/`: `controller/`, `installer/`, `testing/`, `widgets/`, `functions/`, `configs/`, `cron/`. |
 | 4 | Arranque F3 | `AUTOLOAD`, `JAR.lifetime = 86400`, zona horaria `America/Santiago`. |
 | 5 | Sesión | `SessionService` (`check` / `validate`) contra BD y cookie `Sesion_tk`. |
 | 6 | Rutas | Ver tabla siguiente. |
@@ -277,7 +341,7 @@ flowchart TD
 ### Antes de llegar al método del controlador
 
 1. F3 resuelve la ruta → instancia el controlador (constructor con conexión BD).
-2. `beforeroute()` de `ControllerBase` / `ControllerFiles` ejecuta `CsrfToken::guard($f3)`.
+2. `beforeroute()` de `ControllerBase` / `ControllerFiles` ejecuta `CsrfToken::guard($f3)`; `ControllerBase` además ejecuta `IdempotencyKey::guard($f3, $DBConn)` (clave de operación `X-Idempotency-Key`, ADR-0034).
 3. Se ejecuta el método enrutado.
 
 ### Diagnóstico rápido
@@ -307,13 +371,14 @@ Carpetas de `admin/app/` que no son módulos de negocio pero forman parte del es
 
 | Carpeta | Propósito | Archivos destacados |
 |---|---|---|
-| `apis/` | Lógica de resolución de las APIs integradas en la plataforma. | `apiSession/` |
-| `config/` | Configuración general de la plataforma. | `ConfigAPP.php`, `ConfigDataBase.php`, `ConfigMail.php`, `ConfigToken.php`, `.env`, `EnvLoader.php` |
-| `crones/` | Manejo de los crones de la plataforma. | `cronList/` |
-| `helpers/` | Sesiones, autenticación, permisos y servicios de usuario. | `SessionService`, `AuthenticationService`, `PermissionService`, `PasswordService`, `BruteForceService`, `MailService`, `UserRepository`, `UserSessionDataService`, `WidgetsOrderService` |
-| `templates/` | Plantillas de la interfaz; permite cambiar de framework CSS. | `Forms/`, `Mail/`, `Widgets/`, `api-view.php`, `guest-header.php`, `guest-footer.php`, `pages-error404.php` |
+| `config/` | Configuración general de la plataforma. | `ConfigAPP.php`, `ConfigDataBase.php`, `ConfigMail.php`, `ConfigToken.php`, `.env`, `.env.example`, `EnvLoader.php` |
+| `fonts/` | Fuentes tipográficas usadas al generar imágenes y documentos. | `Lato-Bold.ttf`, `OFL.txt` |
+| `helpers/` | Sesiones, autenticación, permisos, política de seguridad y configuración de plataforma. | `SessionService`, `AuthenticationService`, `PermissionService`, `PasswordService`, `BruteForceService`, `MailService`, `SecurityPolicyService`, `SystemConfigService`, `UserRepository`, `UserSessionDataService`, `WidgetsOrderService` |
+| `modules/` | Un directorio por módulo (negocio, soporte y asistentes de IA). | Ver [FEATURES.md](FEATURES.md) |
+| `templates/` | Plantillas de la interfaz; permite cambiar de framework CSS. | `Forms/`, `Mail/`, `Widgets/`, `api-view.php`, `guest-header.php`, `guest-footer.php`, `user-header*.php`, `user-footer*.php`, `user-printer*.php`, `user-printerDocs-*.php`, `user-error.php`, `pages-error404.php` |
 | `utils/` | Rutas fijas F3 y utilidades de arranque. | `userAdmin.php`, `userData.php`, `userGuest.php`, `userMiUsuario.php`, `userPasswordForzada.php`, `sistemaFuncionalidad.php`, `installer.php`, `loadErrors.php` |
 
+Fuera de `app/` pero dentro de `admin/`: `cron.php` (entrada CLI del runner de crons, ADR-0026; los jobs viven en la carpeta `cron/` de cada módulo), `MCP/` (servidor MCP propio) y `security/` (logs y rate limit).
 ---
 
 ## Tecnologías frontend
@@ -361,6 +426,7 @@ Las bibliotecas servidas desde `admin/public/vendor/` (sin npm). **No añadir ot
 | **sweetalert2** | Reemplazo estético y personalizable para las alertas de JavaScript emergentes (`alert`, `confirm`). |
 | **tinymce** | Editor de texto enriquecido (WYSIWYG) completo para la edición e inserción de contenido HTML en formularios. |
 | **upload_and_crop_image** | Herramienta para subir, recortar y previsualizar imágenes antes de enviarlas al servidor. |
+| **asistente** (`vendor/asistente/`) | transformers.js 3.8.1, onnxruntime-web y tesseract.js 7 vendorizados para los modelos locales del asistente IA; ver [Tecnologías usadas](#tecnologías-usadas) y `ATRIBUCION.md`. |
 
 ### Reglas de maquetación
 
@@ -441,6 +507,7 @@ Detalle: `docs/architecture/ui/libs.md`.
 | **`sftp-sdk`** | Conexiones SSH2 y transferencia segura por SFTP (`phpseclib`). |
 | **`php-ml`** | Machine learning en PHP (informes predictivos, ADR-0020). |
 | **`phpdotenv`** | Carga de variables de entorno desde `.env`. |
+| **`asistente-correos`** | Motor `Agente\\` del módulo `asistenteCorreos` (PHP ≥ 8.3): guzzle, google/apiclient, webklex/php-imap, smalot/pdfparser, tesseract_ocr, illuminate/database. Ver [Tecnologías usadas](#tecnologías-usadas). |
 
 ---
 

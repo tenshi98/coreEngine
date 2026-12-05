@@ -20,6 +20,7 @@ Es un monólito modular estructurado en:
 - **Backoffice** en `admin/` (módulos en `admin/app/modules/`)
 - **Sitios públicos** en `sites_*/`
 - **Capa de IA** (`agents/`, `skills/`, `projects/`, `docs/`)
+- **Asistentes de IA de negocio** (módulos del backoffice): `asistenteIA` (traducción, transcripción, actas, análisis de texto y OCR con modelos locales en el navegador, y copiloto remoto/local/auto) y `asistenteCorreos` (agente que lee correos, los entiende con IA, los cruza con el sistema del cliente y avisa). Tecnologías y funcionamiento: [Tecnologías usadas](ARCHITECTURE.md#tecnologías-usadas).
 
 ---
 
@@ -28,7 +29,7 @@ Es un monólito modular estructurado en:
 Para desplegar y ejecutar correctamente la plataforma, el servidor debe cumplir con los siguientes requisitos:
 
 - **Servidor Web:** Apache 2.4+ o Nginx (con el módulo de reescritura de URLs `mod_rewrite` habilitado).
-- **Entorno PHP:** PHP 8.0 o superior.
+- **Entorno PHP:** PHP 8.0 o superior (recomendado 8.4). La exportación a Excel y el módulo `asistenteCorreos` exigen PHP ≥ 8.3.
 - **Base de Datos:** MySQL 5.7+ / MariaDB 10.3+ (soporte nativo ampliable a PostgreSQL, SQLite, MongoDB o Redis).
 - **Extensiones PHP Requeridas:**
   - `pdo` y `pdo_mysql`: Para la conexión y gestión persistente de base de datos.
@@ -45,16 +46,23 @@ Para desplegar y ejecutar correctamente la plataforma, el servidor debe cumplir 
   - `iconv` y `mbstring`: Conversión de codificaciones y manejo de cadenas multibyte, garantizando la compatibilidad con caracteres especiales y UTF-8.
   - `zip` y `zlib`: Compresión, descompresión y gestión de archivos ZIP, utilizados en la estructura interna de documentos Excel .xlsx.
 
+- **Extensiones adicionales para `asistenteCorreos`:** `sodium` (cifrado de credenciales) e `intl`.
+- **Binarios del servidor (opcionales, `asistenteCorreos`):** `tesseract` (OCR de adjuntos imagen) y `pdftoppm` (de poppler-utils, PDF escaneados).
+- **Espacio en disco (`asistenteIA`):** la carpeta `models/` de la raíz guarda los modelos de IA locales (hasta 6 GB; ~3,7 GB con el catálogo actual). No tiene ruta web; ver [INSTALLATION.md](INSTALLATION.md).
+- **Navegador y servidor web:** los modelos locales usan WASM/WebGPU y requieren `mod_headers` (Apache) para las cabeceras COOP/COEP de las pantallas de sesión.
+- **Servidor:** `crontab` por minuto hacia `admin/cron.php` para los crons del agente de correos (módulo `cron`).
 
 ---
 
 ## Demo Plataforma
 
-| Dato | Descripción |
-|-----------|-------------|
-| URL Demo | [democoreengine.digitalcreations.cl](https://democoreengine.digitalcreations.cl/) |
-| Usuario | demo1@example.com |
-| Contraseña | 1234 |
+**URL Demo:** [democoreengine.digitalcreations.cl](https://democoreengine.digitalcreations.cl/)
+
+**Usuarios de prueba:**
+
+| Usuario | Contraseña | Rol |
+|-----------|-------------|-----|
+| demo1@example.com | 1234 | admin |
 
 ---
 
