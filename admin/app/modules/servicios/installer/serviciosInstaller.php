@@ -79,7 +79,7 @@ class serviciosInstaller extends ControllerInstaller {
             foreach ($arrTables as $table) {
                 /************************************/
                 // Preparo los datos
-                $xParams = ['query' => $table];
+                $xParams = ['query' => $table, 'newBDConn' => $DBConn];
                 // Se ejecuta la query
                 $xTable  = $this->Base_createTable($xParams);
                 /************************************/
@@ -104,7 +104,7 @@ class serviciosInstaller extends ControllerInstaller {
             foreach ($arrOptimizations as $query) {
                 /************************************/
                 // Preparo los datos
-                $xParams      = ['query' => $query];
+                $xParams      = ['query' => $query, 'newBDConn' => $DBConn];
                 // Ejecuto la query
                 $ResponseExec = $this->Base_queryExecute($xParams);
                 /************************************/
@@ -230,7 +230,7 @@ class serviciosInstaller extends ControllerInstaller {
             1 => [
                 ['idMetodo' => 1, 'RutaWeb' => 'mantencionSistema/servicios/categorias/listAll',      'RutaController' => 'serviciosCategorias->listAll',      'Descripcion' => 'Listar Toda la Información',                     'idLevelLimit' => 1, 'Controller' => 'serviciosCategorias'],
                 ['idMetodo' => 2, 'RutaWeb' => 'mantencionSistema/servicios/categorias/search',       'RutaController' => 'serviciosCategorias->UpdateList',   'Descripcion' => 'Filtrar datos',                                  'idLevelLimit' => 1, 'Controller' => 'serviciosCategorias'],
-                ['idMetodo' => 1, 'RutaWeb' => 'mantencionSistema/servicios/categorias/updateList',   'RutaController' => 'serviciosCategorias->UpdateList',   'Descripcion' => 'Actualizar Lista',                               'idLevelLimit' => 2, 'Controller' => 'serviciosCategorias'],
+                ['idMetodo' => 1, 'RutaWeb' => 'mantencionSistema/servicios/categorias/updateList',   'RutaController' => 'serviciosCategorias->UpdateList',   'Descripcion' => 'Actualizar Lista',                               'idLevelLimit' => 1, 'Controller' => 'serviciosCategorias'],
                 ['idMetodo' => 1, 'RutaWeb' => 'mantencionSistema/servicios/categorias/view/@id',     'RutaController' => 'serviciosCategorias->View',         'Descripcion' => 'Mostrar Detallado',                              'idLevelLimit' => 1, 'Controller' => 'serviciosCategorias'],
                 ['idMetodo' => 1, 'RutaWeb' => 'mantencionSistema/servicios/categorias/getID/@id',    'RutaController' => 'serviciosCategorias->GetID',        'Descripcion' => 'Información para el formulario edición',         'idLevelLimit' => 2, 'Controller' => 'serviciosCategorias'],
                 ['idMetodo' => 2, 'RutaWeb' => 'mantencionSistema/servicios/categorias',              'RutaController' => 'serviciosCategorias->Insert',       'Descripcion' => 'Crear Información',                              'idLevelLimit' => 3, 'Controller' => 'serviciosCategorias'],

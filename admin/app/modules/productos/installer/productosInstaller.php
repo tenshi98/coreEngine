@@ -79,7 +79,7 @@ class productosInstaller extends ControllerInstaller {
             foreach ($arrTables as $table) {
                 /************************************/
                 // Preparo los datos
-                $xParams = ['query' => $table];
+                $xParams = ['query' => $table, 'newBDConn' => $DBConn];
                 // Se ejecuta la query
                 $xTable  = $this->Base_createTable($xParams);
                 /************************************/
@@ -104,7 +104,7 @@ class productosInstaller extends ControllerInstaller {
             foreach ($arrOptimizations as $query) {
                 /************************************/
                 // Preparo los datos
-                $xParams      = ['query' => $query];
+                $xParams      = ['query' => $query, 'newBDConn' => $DBConn];
                 // Ejecuto la query
                 $ResponseExec = $this->Base_queryExecute($xParams);
                 /************************************/
@@ -240,7 +240,7 @@ class productosInstaller extends ControllerInstaller {
             1 => [
                 ['idMetodo' => 1, 'RutaWeb' => 'mantencionSistema/productos/categorias/listAll',      'RutaController' => 'productosCategorias->listAll',      'Descripcion' => 'Listar Toda la Información',                     'idLevelLimit' => 1, 'Controller' => 'productosCategorias'],
                 ['idMetodo' => 2, 'RutaWeb' => 'mantencionSistema/productos/categorias/search',       'RutaController' => 'productosCategorias->UpdateList',   'Descripcion' => 'Filtrar datos',                                  'idLevelLimit' => 1, 'Controller' => 'productosCategorias'],
-                ['idMetodo' => 1, 'RutaWeb' => 'mantencionSistema/productos/categorias/updateList',   'RutaController' => 'productosCategorias->UpdateList',   'Descripcion' => 'Actualizar Lista',                               'idLevelLimit' => 2, 'Controller' => 'productosCategorias'],
+                ['idMetodo' => 1, 'RutaWeb' => 'mantencionSistema/productos/categorias/updateList',   'RutaController' => 'productosCategorias->UpdateList',   'Descripcion' => 'Actualizar Lista',                               'idLevelLimit' => 1, 'Controller' => 'productosCategorias'],
                 ['idMetodo' => 1, 'RutaWeb' => 'mantencionSistema/productos/categorias/view/@id',     'RutaController' => 'productosCategorias->View',         'Descripcion' => 'Mostrar Detallado',                              'idLevelLimit' => 1, 'Controller' => 'productosCategorias'],
                 ['idMetodo' => 1, 'RutaWeb' => 'mantencionSistema/productos/categorias/getID/@id',    'RutaController' => 'productosCategorias->GetID',        'Descripcion' => 'Información para el formulario edición',         'idLevelLimit' => 2, 'Controller' => 'productosCategorias'],
                 ['idMetodo' => 2, 'RutaWeb' => 'mantencionSistema/productos/categorias',              'RutaController' => 'productosCategorias->Insert',       'Descripcion' => 'Crear Información',                              'idLevelLimit' => 3, 'Controller' => 'productosCategorias'],
@@ -250,7 +250,7 @@ class productosInstaller extends ControllerInstaller {
             2 => [
                 ['idMetodo' => 1, 'RutaWeb' => 'mantencionSistema/productos/tipos/listAll',      'RutaController' => 'productosTipos->listAll',      'Descripcion' => 'Listar Toda la Información',                     'idLevelLimit' => 1, 'Controller' => 'productosTipos'],
                 ['idMetodo' => 2, 'RutaWeb' => 'mantencionSistema/productos/tipos/search',       'RutaController' => 'productosTipos->UpdateList',   'Descripcion' => 'Filtrar datos',                                  'idLevelLimit' => 1, 'Controller' => 'productosTipos'],
-                ['idMetodo' => 1, 'RutaWeb' => 'mantencionSistema/productos/tipos/updateList',   'RutaController' => 'productosTipos->UpdateList',   'Descripcion' => 'Actualizar Lista',                               'idLevelLimit' => 2, 'Controller' => 'productosTipos'],
+                ['idMetodo' => 1, 'RutaWeb' => 'mantencionSistema/productos/tipos/updateList',   'RutaController' => 'productosTipos->UpdateList',   'Descripcion' => 'Actualizar Lista',                               'idLevelLimit' => 1, 'Controller' => 'productosTipos'],
                 ['idMetodo' => 1, 'RutaWeb' => 'mantencionSistema/productos/tipos/view/@id',     'RutaController' => 'productosTipos->View',         'Descripcion' => 'Mostrar Detallado',                              'idLevelLimit' => 1, 'Controller' => 'productosTipos'],
                 ['idMetodo' => 1, 'RutaWeb' => 'mantencionSistema/productos/tipos/getID/@id',    'RutaController' => 'productosTipos->GetID',        'Descripcion' => 'Información para el formulario edición',         'idLevelLimit' => 2, 'Controller' => 'productosTipos'],
                 ['idMetodo' => 2, 'RutaWeb' => 'mantencionSistema/productos/tipos',              'RutaController' => 'productosTipos->Insert',       'Descripcion' => 'Crear Información',                              'idLevelLimit' => 3, 'Controller' => 'productosTipos'],

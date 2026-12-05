@@ -91,7 +91,7 @@ class kanbanTareasInstaller extends ControllerInstaller {
             foreach ($arrTables as $table) {
                 /************************************/
                 // Preparo los datos
-                $xParams = ['query' => $table];
+                $xParams = ['query' => $table, 'newBDConn' => $DBConn];
                 // Se ejecuta la query
                 $xTable  = $this->Base_createTable($xParams);
                 /************************************/
@@ -116,7 +116,7 @@ class kanbanTareasInstaller extends ControllerInstaller {
             foreach ($arrOptimizations as $query) {
                 /************************************/
                 // Preparo los datos
-                $xParams      = ['query' => $query];
+                $xParams      = ['query' => $query, 'newBDConn' => $DBConn];
                 // Ejecuto la query
                 $ResponseExec = $this->Base_queryExecute($xParams);
                 /************************************/
@@ -162,7 +162,7 @@ class kanbanTareasInstaller extends ControllerInstaller {
             'RutaController' => 'informeTareas',                         // Controlador de la transaccion
         ];
         $arrPermisos[] = [
-            'idPermisosCat'  => '10',                                // Administración
+            'idPermisosCat'  => '10',                                // Mantención Sistema
             'idEstado'       => '1',                                 // Activo
             'idTipo'         => '1',                                 // Crud Normal
             'Nombre'         => 'Proyectos - Tableros',              // Nombre de la transaccion
@@ -292,7 +292,7 @@ class kanbanTareasInstaller extends ControllerInstaller {
             3 => [
                 ['idMetodo' => 1, 'RutaWeb' => 'mantencionSistema/kanban/tableros/listAll',     'RutaController' => 'kanbanTableros->listAll',     'Descripcion' => 'Listar Toda la Información',                    'idLevelLimit' => 1, 'Controller' => 'kanbanTableros'],
                 ['idMetodo' => 2, 'RutaWeb' => 'mantencionSistema/kanban/tableros/search',      'RutaController' => 'kanbanTableros->UpdateList',  'Descripcion' => 'Filtrar datos',                                 'idLevelLimit' => 1, 'Controller' => 'kanbanTableros'],
-                ['idMetodo' => 1, 'RutaWeb' => 'mantencionSistema/kanban/tableros/updateList',  'RutaController' => 'kanbanTableros->UpdateList',  'Descripcion' => 'Actualizar Lista',                              'idLevelLimit' => 2, 'Controller' => 'kanbanTableros'],
+                ['idMetodo' => 1, 'RutaWeb' => 'mantencionSistema/kanban/tableros/updateList',  'RutaController' => 'kanbanTableros->UpdateList',  'Descripcion' => 'Actualizar Lista',                              'idLevelLimit' => 1, 'Controller' => 'kanbanTableros'],
                 ['idMetodo' => 1, 'RutaWeb' => 'mantencionSistema/kanban/tableros/view/@id',    'RutaController' => 'kanbanTableros->View',        'Descripcion' => 'Mostrar Detallado',                             'idLevelLimit' => 1, 'Controller' => 'kanbanTableros'],
                 ['idMetodo' => 1, 'RutaWeb' => 'mantencionSistema/kanban/tableros/getID/@id',   'RutaController' => 'kanbanTableros->GetID',       'Descripcion' => 'Información para el formulario edición',        'idLevelLimit' => 2, 'Controller' => 'kanbanTableros'],
                 ['idMetodo' => 2, 'RutaWeb' => 'mantencionSistema/kanban/tableros',             'RutaController' => 'kanbanTableros->Insert',      'Descripcion' => 'Crear Información',                             'idLevelLimit' => 3, 'Controller' => 'kanbanTableros'],
@@ -302,7 +302,7 @@ class kanbanTareasInstaller extends ControllerInstaller {
             4 => [
                 ['idMetodo' => 1, 'RutaWeb' => 'administracion/kanban/trabajos/listAll',     'RutaController' => 'kanbanTrabajos->listAll',     'Descripcion' => 'Listar Toda la Información',                   'idLevelLimit' => 1, 'Controller' => 'kanbanTrabajos'],
                 ['idMetodo' => 2, 'RutaWeb' => 'administracion/kanban/trabajos/search',      'RutaController' => 'kanbanTrabajos->UpdateList',  'Descripcion' => 'Filtrar datos',                                'idLevelLimit' => 1, 'Controller' => 'kanbanTrabajos'],
-                ['idMetodo' => 1, 'RutaWeb' => 'administracion/kanban/trabajos/updateList',  'RutaController' => 'kanbanTrabajos->UpdateList',  'Descripcion' => 'Actualizar Lista',                             'idLevelLimit' => 2, 'Controller' => 'kanbanTrabajos'],
+                ['idMetodo' => 1, 'RutaWeb' => 'administracion/kanban/trabajos/updateList',  'RutaController' => 'kanbanTrabajos->UpdateList',  'Descripcion' => 'Actualizar Lista',                             'idLevelLimit' => 1, 'Controller' => 'kanbanTrabajos'],
                 ['idMetodo' => 1, 'RutaWeb' => 'administracion/kanban/trabajos/view/@id',    'RutaController' => 'kanbanTrabajos->View',        'Descripcion' => 'Mostrar Detallado',                            'idLevelLimit' => 1, 'Controller' => 'kanbanTrabajos'],
                 ['idMetodo' => 1, 'RutaWeb' => 'administracion/kanban/trabajos/getID/@id',   'RutaController' => 'kanbanTrabajos->GetID',       'Descripcion' => 'Información para el formulario edición',       'idLevelLimit' => 2, 'Controller' => 'kanbanTrabajos'],
                 ['idMetodo' => 2, 'RutaWeb' => 'administracion/kanban/trabajos',             'RutaController' => 'kanbanTrabajos->Insert',      'Descripcion' => 'Crear Información',                            'idLevelLimit' => 3, 'Controller' => 'kanbanTrabajos'],

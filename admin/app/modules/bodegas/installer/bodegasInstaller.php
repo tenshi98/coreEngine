@@ -98,7 +98,7 @@ class bodegasInstaller extends ControllerInstaller {
             foreach ($arrTables as $table) {
                 /************************************/
                 // Preparo los datos
-                $xParams = ['query' => $table];
+                $xParams = ['query' => $table, 'newBDConn' => $DBConn];
                 // Se ejecuta la query
                 $xTable  = $this->Base_createTable($xParams);
                 /************************************/
@@ -123,7 +123,7 @@ class bodegasInstaller extends ControllerInstaller {
             foreach ($arrOptimizations as $query) {
                 /************************************/
                 // Preparo los datos
-                $xParams      = ['query' => $query];
+                $xParams      = ['query' => $query, 'newBDConn' => $DBConn];
                 // Ejecuto la query
                 $ResponseExec = $this->Base_queryExecute($xParams);
                 /************************************/
@@ -157,7 +157,7 @@ class bodegasInstaller extends ControllerInstaller {
             foreach ($arrSeed as $seed) {
                 /************************************/
                 // Preparo los datos
-                $xParams     = ['query' => $seed];
+                $xParams     = ['query' => $seed, 'newBDConn' => $DBConn];
                 // Ejecuto la query
                 $ResponseExec = $this->Base_queryExecute($xParams);
                 /************************************/
@@ -423,9 +423,9 @@ class bodegasInstaller extends ControllerInstaller {
                 ['idMetodo' => 1, 'RutaWeb' =>  'gestionBodegas/productos/listado/print/@id',                    'RutaController' => 'informeProductos->Print',        'Descripcion' => 'Pantalla imprimir',   'idLevelLimit' => 1, 'Controller' => 'informeProductos'],
             ],
             6 => [
-                ['idMetodo' => 1, 'RutaWeb' =>  'gestionBodegas/productos/reposicion/listAll',    'RutaController' => 'informeReposicion->listAll',    'Descripcion' => 'Filtro de búsqueda',     'idLevelLimit' => 1, 'Controller' => 'informeReposicion'],
-                ['idMetodo' => 2, 'RutaWeb' =>  'gestionBodegas/productos/reposicion/search',     'RutaController' => 'informeReposicion->UpdateList', 'Descripcion' => 'Filtrar datos',          'idLevelLimit' => 1, 'Controller' => 'informeReposicion'],
-                ['idMetodo' => 2, 'RutaWeb' =>  'gestionBodegas/productos/reposicion/recalcular', 'RutaController' => 'informeReposicion->Recalcular', 'Descripcion' => 'Recalcular predicción',  'idLevelLimit' => 2, 'Controller' => 'informeReposicion'],
+                ['idMetodo' => 1, 'RutaWeb' =>  'gestionBodegas/productos/reposicion/listAll',     'RutaController' => 'informeReposicion->listAll',    'Descripcion' => 'Filtro de búsqueda',     'idLevelLimit' => 1, 'Controller' => 'informeReposicion'],
+                ['idMetodo' => 2, 'RutaWeb' =>  'gestionBodegas/productos/reposicion/search',      'RutaController' => 'informeReposicion->UpdateList', 'Descripcion' => 'Filtrar datos',          'idLevelLimit' => 1, 'Controller' => 'informeReposicion'],
+                ['idMetodo' => 2, 'RutaWeb' =>  'gestionBodegas/productos/reposicion/recalcular',  'RutaController' => 'informeReposicion->Recalcular', 'Descripcion' => 'Recalcular predicción',  'idLevelLimit' => 2, 'Controller' => 'informeReposicion'],
                 ['idMetodo' => 2, 'RutaWeb' =>  'gestionBodegas/productos/reposicion/exportExcel', 'RutaController' => 'informeReposicion->exportExcel', 'Descripcion' => 'Exportar Excel',          'idLevelLimit' => 1, 'Controller' => 'informeReposicion'],
             ],
             default => [],

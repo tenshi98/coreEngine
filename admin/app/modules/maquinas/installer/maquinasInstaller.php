@@ -79,7 +79,7 @@ class maquinasInstaller extends ControllerInstaller {
             foreach ($arrTables as $table) {
                 /************************************/
                 // Preparo los datos
-                $xParams = ['query' => $table];
+                $xParams = ['query' => $table, 'newBDConn' => $DBConn];
                 // Se ejecuta la query
                 $xTable  = $this->Base_createTable($xParams);
                 /************************************/
@@ -104,7 +104,7 @@ class maquinasInstaller extends ControllerInstaller {
             foreach ($arrOptimizations as $query) {
                 /************************************/
                 // Preparo los datos
-                $xParams      = ['query' => $query];
+                $xParams      = ['query' => $query, 'newBDConn' => $DBConn];
                 // Ejecuto la query
                 $ResponseExec = $this->Base_queryExecute($xParams);
                 /************************************/
@@ -138,7 +138,7 @@ class maquinasInstaller extends ControllerInstaller {
             foreach ($arrSeed as $seed) {
                 /************************************/
                 // Preparo los datos
-                $xParams     = ['query' => $seed];
+                $xParams     = ['query' => $seed, 'newBDConn' => $DBConn];
                 // Ejecuto la query
                 $ResponseExec = $this->Base_queryExecute($xParams);
                 /************************************/
@@ -448,7 +448,6 @@ class maquinasInstaller extends ControllerInstaller {
         /*******************************************************/
         $arrOptimizations = [
             'ALTER TABLE maquinas_listado ADD INDEX IF NOT EXISTS idx_maquina_estado (idEstado),ADD INDEX IF NOT EXISTS idx_maquina_tab (idTab),ADD INDEX IF NOT EXISTS idx_maquina_geo (id_Geo),ADD INDEX IF NOT EXISTS idx_maquina_sensores (id_Sensores);',
-
             'ALTER TABLE maquinas_listado_observaciones ADD INDEX IF NOT EXISTS idx_mlo_maquina (idMaquina),ADD INDEX IF NOT EXISTS idx_mlo_usuario (idUsuario),ADD INDEX IF NOT EXISTS idx_mlo_fecha (FechaCreacion);',
             'ALTER TABLE maquinas_listado_documentos ADD INDEX IF NOT EXISTS idx_mld_maquina (idMaquina),ADD INDEX IF NOT EXISTS idx_mld_vencimiento (FVencimiento);',
             'ALTER TABLE maquinas_listado_permisos_usuarios ADD INDEX IF NOT EXISTS idx_mld_usuario (idUsuario),ADD INDEX IF NOT EXISTS idx_mld_maquina (idMaquina);',

@@ -112,7 +112,7 @@ class gestionDocumentosInstaller extends ControllerInstaller {
             foreach ($arrTables as $table) {
                 /************************************/
                 // Preparo los datos
-                $xParams = ['query' => $table];
+                $xParams = ['query' => $table, 'newBDConn' => $DBConn];
                 // Se ejecuta la query
                 $xTable  = $this->Base_createTable($xParams);
                 /************************************/
@@ -137,7 +137,7 @@ class gestionDocumentosInstaller extends ControllerInstaller {
             foreach ($arrOptimizations as $query) {
                 /************************************/
                 // Preparo los datos
-                $xParams      = ['query' => $query];
+                $xParams      = ['query' => $query, 'newBDConn' => $DBConn];
                 // Ejecuto la query
                 $ResponseExec = $this->Base_queryExecute($xParams);
                 /************************************/
@@ -460,6 +460,7 @@ class gestionDocumentosInstaller extends ControllerInstaller {
             'ALTER TABLE facturacion_listado_items ADD INDEX IF NOT EXISTS idx_fli_facturacion (idFacturacion);',
             'ALTER TABLE facturacion_listado_guias ADD INDEX IF NOT EXISTS idx_flg_facturacion (idFacturacion),ADD INDEX IF NOT EXISTS idx_flg_relacion (idFacturacionRel),ADD INDEX IF NOT EXISTS idx_flg_facturacion_relacion (idFacturacion, idFacturacionRel);',
             'ALTER TABLE facturacion_listado_pagos ADD INDEX IF NOT EXISTS idx_flp_facturacion (idFacturacion),ADD INDEX IF NOT EXISTS idx_flp_usuario (idUsuario),ADD INDEX IF NOT EXISTS idx_flp_fecha (FechaPago),ADD INDEX IF NOT EXISTS idx_flp_documento (idDocumentoPago),ADD INDEX IF NOT EXISTS idx_flg_facturacion_pago (idFacturacion, FechaPago);',
+            'ALTER TABLE facturacion_listado ADD UNIQUE INDEX IF NOT EXISTS uk_facturacion_tipo_doc_entidad_ndoc (idTipo, idDocumentos, idEntidad, N_Doc);',
         ];
 
         /************************************/
