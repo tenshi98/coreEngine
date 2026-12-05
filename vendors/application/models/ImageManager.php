@@ -159,4 +159,68 @@ class ImageManager{
 		return true;
 	}
 
+	/******************************************************************************/
+	/**
+	 * Genera un avatar identicon (patrón simétrico determinista) a partir de un texto semilla.
+	 * * Usa \Image::identicon de F3 (solo GD, sin fuentes). La misma semilla produce siempre la
+	 * misma imagen, por lo que sirve como avatar por defecto de un usuario (email, id, etc.).
+	 *
+	 * @param array $Options Configuración:
+	 *   - Seed         (string, obligatorio) Texto semilla.
+	 *   - Size         (int, 16-512, def. 128) Lado de la imagen en píxeles.
+	 *   - Blocks       (int, 2-8, def. 4) Bloques por lado.
+	 *   - rutaArchivo  (string, opcional) Carpeta destino; junto con FileNew guarda el PNG.
+	 *   - FileNew      (string, opcional) Nombre del archivo sin extensión.
+	 *
+	 * @return array ['success'=>true,'data'=>binario PNG,'mime'=>'image/png'] sin guardado;
+	 *               ['success'=>true,'path'=>ruta guardada,'mime'=>'image/png'] con guardado;
+	 *               ['success'=>false,'error'=>mensaje] si falla.
+	 *
+	 * @example
+	 * ```php
+	 * $ImageManager = new ImageManager();
+	 * $r = $ImageManager->identicon(['Seed' => 'usuario@correo.cl', 'Size' => 96]);
+	 * if ($r['success']) { header('Content-Type: '.$r['mime']); echo $r['data']; }
+	 * ```
+	 */
+	public function identicon($Options): array {
+
+		/********************** Validaciones   **********************/
+		$Seed = trim((string)($Options['Seed'] ?? ''));
+		if ($Seed === '') {
+			return ['success' => false, 'error' => 'No ha ingresado Seed'];
+		}
+		if (!function_exists('imagecreatetruecolor') || !class_exists('Image')) {
+			return ['success' => false, 'error' => 'GD o F3 Image no disponibles'];
+		}
+		$Size   = max(16, min(512, (int)($Options['Size']   ?? 128)));
+		$Blocks = max(2,  min(8,   (int)($Options['Blocks'] ?? 4)));
+
+		/********************** Generacion   **********************/
+		$img = new \Image();
+		$img->identicon($Seed, $Size, $Blocks);
+		$png = $img->dump();
+		if (!is_string($png) || $png === '') {
+			return ['success' => false, 'error' => 'No se pudo generar el identicon'];
+		}
+
+		/********************** Guardado opcional   **********************/
+		$FileNew     = basename((string)($Options['FileNew'] ?? ''));
+		$rutaArchivo = rtrim((string)($Options['rutaArchivo'] ?? ''), '/');
+		if ($FileNew !== '' && $rutaArchivo !== '') {
+			if (!is_dir($rutaArchivo) || !is_writable($rutaArchivo)) {
+				return ['success' => false, 'error' => 'La carpeta destino no existe o no es escribible'];
+			}
+			$path = $rutaArchivo . '/' . $FileNew . '.png';
+			if (@file_put_contents($path, $png) === false) {
+				return ['success' => false, 'error' => 'No se pudo guardar el archivo'];
+			}
+			return ['success' => true, 'path' => $path, 'mime' => 'image/png'];
+		}
+
+		/********************** Retorno datos  **********************/
+		return ['success' => true, 'data' => $png, 'mime' => 'image/png'];
+
+	}
+
 }
