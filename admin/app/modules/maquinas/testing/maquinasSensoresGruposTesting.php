@@ -82,10 +82,10 @@ class maquinasSensoresGruposTesting extends ControllerBase {
                 $op.'(): se esperaban 3 Base_transactionBegin()');
             $this->addCase($results, 'transaccion_'.$op.'_commit', substr_count($fuente, 'Base_transactionCommit()') === 3,
                 $op.'(): se esperaban 3 Base_transactionCommit()');
-            $this->addCase($results, 'transaccion_'.$op.'_revertir', substr_count($fuente, 'failOperation(') === 3,
-                $op.'(): se esperaban 3 failOperation()');
-            $this->addCase($results, 'transaccion_'.$op.'_rollback', substr_count($fuente, 'Base_transactionRollback()') === 0,
-                $op.'(): no debe llamar Base_transactionRollback() directo');
+            $this->addCase($results, 'transaccion_'.$op.'_revertir', substr_count($fuente, "Response::error('Error al operar con la Base de Datos', 500,") === 6,
+                $op.'(): se esperaban 6 Response::error() 500 (2 por Insert, Update y Delete: escritura y confirmacion)');
+            $this->addCase($results, 'transaccion_'.$op.'_rollback', substr_count($fuente, 'Base_transactionRollback()') === 6,
+                $op.'(): se esperaban 6 Base_transactionRollback() explicitos (2 por Insert, Update y Delete)');
         }
         $this->addCase($results, 'transaccion_commit_antes_exito',
             strpos($fuente, 'Base_transactionCommit()') !== false

@@ -365,7 +365,7 @@ class informeTareasTesting extends ControllerBase {
             substr_count($codigo, 'showError(2, $f3, $result)') === 3 && substr_count($codigo, 'mergeResponses(') === 4,
             'UpdateList(), View() y Print() deben manejar el fallo de consulta con showError()/mergeResponses()');
         $this->addCase($results, 'listall_maneja_fallo',
-            str_contains($codigo, "if(\$arrPrioridad['status'] && \$arrEstadoCierre['status'])") && str_contains($codigo, 'mergeResponses([$arrPrioridad,$arrEstadoCierre])')
+            str_contains($codigo, "if(\$arrPrioridad['status'] === true && \$arrEstadoCierre['status'] === true)") && str_contains($codigo, 'mergeResponses([$arrPrioridad,$arrEstadoCierre])')
             && substr_count($codigo, 'showError(1, $f3, $result)') === 1,
             'listAll() debe comprobar el status de sus catalogos y usar showError(1)/mergeResponses()');
         $this->addCase($results, 'listado_titulo', str_contains($codigo, "'PageTitle'") && str_contains($codigo, "'TableTitle'"),
@@ -392,8 +392,8 @@ class informeTareasTesting extends ControllerBase {
             'UpdateList() no filtra por Titulo');
         $this->addCase($results, 'busqueda_valida_fechas', str_contains($codigo, 'searchValidateDates('),
             'UpdateList() no valida las fechas con searchValidateDates()');
-        $this->addCase($results, 'busqueda_fechas_500', str_contains($codigo, 'Response::error($RespDataBetween, 500)'),
-            'UpdateList() no responde 500 ante fechas invalidas');
+        $this->addCase($results, 'busqueda_fechas_invalidas_400', str_contains($codigo, 'Response::error($RespDataBetween, 400)'),
+            'UpdateList() no responde 400 ante fechas invalidas');
         $this->addCase($results, 'busqueda_where_preparado', substr_count($codigo, '$this->searchWhere(') === 3,
             'UpdateList() no construye el WHERE con los tres tipos de searchWhere()');
         $this->addCase($results, 'busqueda_tabla', substr_count($codigo, "'kanban_tareas', ") === 3 && str_contains($codigo, "'table'   => 'kanban_tareas',"),
@@ -517,7 +517,7 @@ class informeTareasTesting extends ControllerBase {
         $this->addCase($results, 'instalador_informe_solo_ver',
             (bool)preg_match("/'idLevelLimit'\s*=>\s*'1',\s*\/\/ Solo Ver\s*\n\s*'RutaWeb'\s*=>\s*'".preg_quote(self::RUTA_WEB, '/')."'/", $instalador),
             'el permiso del informe debe ser de nivel limite 1 (solo ver)');
-        $this->addCase($results, 'instalador_desinstala_informe', str_contains($instalador, '"informeTareas"'),
+        $this->addCase($results, 'instalador_desinstala_informe', (bool)preg_match("/\\\$RutaController\\s*\\.?=\\s*'[,]?informeTareas'/", $instalador),
             'RutaController() no lista informeTareas y dejaria rutas huerfanas al desinstalar');
 
         /************************************/

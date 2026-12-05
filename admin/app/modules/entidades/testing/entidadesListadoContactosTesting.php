@@ -74,6 +74,16 @@ class entidadesListadoContactosTesting extends ControllerBase {
     }
 
     /*******************************************************************/
+    // El instalador lista el controlador en RutaController() (cadena CSV)
+    /*******************************************************************/
+    private function instaladorListaControlador(string $instalador, string $controlador): bool{
+        if (!preg_match('/function\s+RutaController\s*\(\)\s*\{(.*?)return\s+\$RutaController/s', $instalador, $m)) {
+            return false;
+        }
+        return preg_match('/[\'"],?'.preg_quote($controlador, '/').'[\'"]/', $m[1]) === 1;
+    }
+
+    /*******************************************************************/
     // Fuente del controlador bajo prueba
     /*******************************************************************/
     private function fuenteControlador(): string{
@@ -412,8 +422,8 @@ class entidadesListadoContactosTesting extends ControllerBase {
         $this->addCase($results, 'insert_campos',
             str_contains($codigo, "'data'      => 'idEntidad,Nombre,ApellidoPat,ApellidoMat,Email,Rut,Fono1,Fono2,idCiudad,idComuna,Direccion,idTipoContacto,Cargo,idEstado'"),
             'Insert() no declara los campos esperados de el contacto');
-        $this->addCase($results, 'insert_requeridos', str_contains($codigo, "'required'  => 'idEntidad,Nombre,ApellidoPat'"),
-            'Insert() no declara los obligatorios idEntidad,Nombre,ApellidoPat');
+        $this->addCase($results, 'insert_requeridos', str_contains($codigo, "'required'  => 'idEntidad,Nombre,ApellidoPat,idEstado'"),
+            'Insert() no declara los obligatorios idEntidad,Nombre,ApellidoPat,idEstado');
         $this->addCase($results, 'insert_base', str_contains($codigo, '$this->Base_insert('),
             'Insert() no escribe con Base_insert()');
 
@@ -504,7 +514,7 @@ class entidadesListadoContactosTesting extends ControllerBase {
         $esperadas = [
             'nuevo'     => ['1 '.self::RUTA_WEB_CONTACTOS.'/new/@id',        'entidadesListadoContactos->New',        2],
             'refrescar' => ['1 '.self::RUTA_WEB_CONTACTOS.'/updateList/@id', 'entidadesListadoContactos->UpdateList', 2],
-            'ver'       => ['1 '.self::RUTA_WEB_CONTACTOS.'/view/@id',       'entidadesListadoContactos->View',       2],
+            'ver'       => ['1 '.self::RUTA_WEB_CONTACTOS.'/view/@id',       'entidadesListadoContactos->View',       1],
             'getid'     => ['1 '.self::RUTA_WEB_CONTACTOS.'/getID/@id',      'entidadesListadoContactos->GetID',      2],
             'crear'     => ['2 '.self::RUTA_WEB_CONTACTOS,                   'entidadesListadoContactos->Insert',     2],
             'editar'    => ['2 '.self::RUTA_WEB_CONTACTOS.'/update',         'entidadesListadoContactos->Update',     2],
@@ -537,7 +547,7 @@ class entidadesListadoContactosTesting extends ControllerBase {
         // Desinstalacion: el sub-recurso debe estar en RutaController()
         /*====================================*/
         $instalador = $this->codigoFuente($this->rutaModulo('../installer/entidadesInstaller.php'));
-        $this->addCase($results, 'instalador_desinstala_subrecurso', str_contains($instalador, '"entidadesListadoContactos"'),
+        $this->addCase($results, 'instalador_desinstala_subrecurso', $this->instaladorListaControlador($instalador, 'entidadesListadoContactos'),
             'RutaController() no lista entidadesListadoContactos y dejaria rutas huerfanas al desinstalar');
 
         /************************************/

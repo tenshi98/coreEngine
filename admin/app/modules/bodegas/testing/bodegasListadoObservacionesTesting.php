@@ -394,11 +394,11 @@ class bodegasListadoObservacionesTesting extends ControllerBase {
             substr_count($codigo, 'Base_transactionCommit()') === 3,
             'Insert/Update/Delete deben confirmar la transaccion');
         $this->addCase($results, 'transaccion_rollback',
-            substr_count($codigo, 'Base_transactionRollback()') === 0,
-            'Insert/Update/Delete deben revertir la transaccion ante el fallo de la Base');
+            substr_count($codigo, 'Base_transactionRollback()') === 6,
+            'Insert/Update/Delete deben revertir la transaccion ante el fallo de la Base (2 rollback por metodo: operacion y commit)');
         $this->addCase($results, 'transaccion_rollback_antes_de_error',
-            substr_count($codigo, 'failOperation(') === 3,
-            'cada punto de fallo de Base debe invocar failOperation');
+            preg_match_all("/Base_transactionRollback\(\);(?:(?!Base_transactionRollback)[\s\S])*?Response::error\('Error al operar con la Base de Datos', 500, /", $codigo) === 6,
+            'cada Base_transactionRollback() debe ir seguido de la respuesta 500 de la Base de Datos (6 puntos de fallo)');
         $this->addCase($results, 'transaccion_commit_antes_de_exito',
             strpos($codigo, 'Base_transactionCommit()') < strpos($codigo, 'Response::success('),
             'la confirmacion debe ocurrir antes de responder con exito');

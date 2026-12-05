@@ -379,8 +379,8 @@ class gestionDocumentosTesting extends ControllerBase {
             $this->addCase($results, 'vista_existe_'.$metodo, is_file($this->rutaModulo('../views/'.self::CONTROLADOR.'-'.$archivo.'.php')),
                 'no existe el archivo de la vista '.self::CONTROLADOR.'-'.$archivo);
         }
-        $this->addCase($results, 'rutavista_resuelta', substr_count($codigo, 'returnRutaVista(__DIR__') === 6,
-            'las 6 vistas deben resolver su ruta con returnRutaVista()');
+        $this->addCase($results, 'rutavista_resuelta', substr_count($codigo, 'returnRutaVista(__DIR__') === 7,
+            'se esperaban 7 returnRutaVista(__DIR__) (las 6 vistas y el fragmento UpdateListRows de UpdateList)');
         $this->addCase($results, 'errores_showerror', substr_count($codigo, 'showError(') === 6,
             'las 6 vistas deben manejar el fallo de consulta con showError()');
         $this->addCase($results, 'fallback_mergeresponses', substr_count($codigo, 'mergeResponses(') === 6,
@@ -574,28 +574,60 @@ class gestionDocumentosTesting extends ControllerBase {
         /*====================================*/
         $this->addCase($results, 'transaccion_begin_condicional', substr_count($codigo, 'if($NewDBConn === null){') >= 3,
             'createDoc, deleteDoc y updateFact deben abrir/cerrar transaccion solo si no reciben una conexion externa');
-        $this->addCase($results, 'transaccion_begin', substr_count($codigo, 'Base_transactionBegin(') === 3,
-            'se esperaban 3 aperturas de transaccion (createDoc, deleteDoc y updateFact)');
-        $this->addCase($results, 'transaccion_commit', substr_count($codigo, 'Base_transactionCommit(') === 3,
-            'se esperaban 3 confirmaciones de transaccion');
-        $this->addCase($results, 'transaccion_rollback', substr_count($codigo, 'Base_transactionRollback(') === 18,
-            'se esperaban 18 rollback (uno por cada paso que puede fallar, incluido el lock FOR UPDATE de updateFact)');
+        $this->addCase($results, 'transaccion_begin', substr_count($codigo, 'Base_transactionBegin(') === 4,
+            'se esperaban 4 aperturas de transaccion (Update, createDoc, deleteDoc y updateFact)');
+        $this->addCase($results, 'transaccion_commit', substr_count($codigo, 'Base_transactionCommit(') === 4,
+            'se esperaban 4 confirmaciones de transaccion (Update, createDoc, deleteDoc y updateFact)');
+        $this->addCase($results, 'transaccion_rollback', substr_count($codigo, 'Base_transactionRollback(') === 27,
+            'se esperaban 27 rollback explicitos (Update 2, createDoc 12 incluido el anti-duplicado, deleteDoc 8 y updateFact 5 incluido el lock FOR UPDATE)');
+        $this->addCase($results, 'transaccion_rollback_http', substr_count($codigo, 'Base_transactionRollback()') === 2,
+            'Update() debe revertir con Base_transactionRollback() sin argumentos en sus 2 salidas de fallo (Base_update y commit)');
         $this->addCase($results, 'transaccion_misma_conexion', substr_count($codigo, "['newBDConn' => \$DBConn]") >= 20,
             'las operaciones de createDoc/deleteDoc/updateFact deben compartir la conexion $DBConn');
         $this->addCase($results, 'retorno_codigos', str_contains($codigo, "'code' => 200") && str_contains($codigo, "'code' => 500") && str_contains($codigo, "'code' => 400"),
             'la logica de negocio no retorna los codigos 200/400/500');
 
         /*====================================*/
+        // Anti-duplicado de documento en createDoc() (ADR-0034, capa B)
+        /*====================================*/
+        $iniCrear   = strpos($codigo, 'public function createDoc(');
+        $finCrear   = strpos($codigo, 'public function deleteDoc(');
+        $cuerpoCrear = ($iniCrear !== false && $finCrear !== false && $finCrear > $iniCrear) ? substr($codigo, $iniCrear, $finCrear - $iniCrear) : '';
+        $posBloque  = strpos($cuerpoCrear, 'ANTI-DUPLICADO DE DOCUMENTO (ADR-0034');
+        $posLockEnt = strpos($cuerpoCrear, "lockRowsForUpdate('entidades_listado', 'idEntidad'");
+        $posDupSel  = strpos($cuerpoCrear, "'where'   => 'idTipo = ? AND idDocumentos = ? AND idEntidad = ? AND N_Doc = ?'");
+        $posInsertP = strpos($cuerpoCrear, '$this->Base_insert(');
+        $this->addCase($results, 'antiduplicado_bloque_existe',
+            $cuerpoCrear !== '' && $posBloque !== false && $posDupSel !== false
+            && str_contains($cuerpoCrear, "trim((string)\$PostData['N_Doc']) !== ''"),
+            'createDoc() debe declarar el bloque ANTI-DUPLICADO que busca el mismo tipo, documento, entidad y N_Doc (solo con N_Doc informado)');
+        $this->addCase($results, 'antiduplicado_lock_previo',
+            $posLockEnt !== false && $posDupSel !== false && $posInsertP !== false
+            && $posBloque < $posLockEnt && $posLockEnt < $posDupSel && $posDupSel < $posInsertP
+            && substr_count($codigo, 'lockRowsForUpdate(') === 2,
+            'createDoc() debe bloquear la fila de la entidad con lockRowsForUpdate() antes de la comprobacion de duplicado y esta antes de Base_insert() (2 lock en el controlador: createDoc y updateFact)');
+        $this->addCase($results, 'antiduplicado_responde_409',
+            substr_count($codigo, "'code' => 409") === 1
+            && str_contains($cuerpoCrear, "return ['code' => 409, 'message' => 'Ya existe un documento del mismo tipo y número para esta entidad']"),
+            'createDoc() debe devolver code 409 cuando ya existe el documento (mismo tipo, documento, entidad y N_Doc)');
+        $this->addCase($results, 'antiduplicado_409_con_rollback',
+            preg_match("/Base_transactionRollback\(\['newBDConn' => \\\$DBConn\]\);(?:(?!Base_transactionRollback)[\s\S]){0,200}?return \['code' => 409/", $cuerpoCrear) === 1,
+            'createDoc() debe revertir la transaccion sobre $DBConn justo antes de devolver el 409');
+        $this->addCase($results, 'antiduplicado_3_rollback_nuevos',
+            substr_count(substr($cuerpoCrear, (int)$posBloque, (int)($posInsertP - $posBloque)), 'Base_transactionRollback(') === 3,
+            'el bloque anti-duplicado debe revertir en sus 3 salidas (fallo del lock, fallo de la consulta y duplicado encontrado)');
+
+        /*====================================*/
         // Respuestas al cliente
         /*====================================*/
         $this->addCase($results, 'respuesta_exito', substr_count($codigo, 'Response::success(') === 4,
             'se esperaban 4 Response::success() (Insert, Update, Delete y delFiles)');
-        $this->addCase($results, 'respuesta_405', substr_count($codigo, "Response::error('Error en el Request Method', 405)") === 3,
-            'Update, Delete y delFiles deben responder 405 ante un verbo incorrecto');
+        $this->addCase($results, 'respuesta_405', substr_count($codigo, "Response::error('Error en el Request Method', 405)") === 4,
+            'Insert, Update, Delete y delFiles deben responder 405 ante un verbo incorrecto');
         $this->addCase($results, 'respuesta_400', substr_count($codigo, "Response::error('Registro inválido', 400)") === 5,
             'View, Print, Resumen, ResumenUpdate e Insert deben responder 400 ante un ID invalido');
-        $this->addCase($results, 'respuesta_500', substr_count($codigo, 'failOperation(') === 1,
-            'Update() debe responder 500 controlado ante un fallo de base de datos');
+        $this->addCase($results, 'respuesta_500', substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500, ") === 2,
+            'Update() debe responder 500 controlado tras el rollback ante un fallo de base de datos (Base_update y commit)');
         $this->addCase($results, 'respuesta_delegada', substr_count($codigo, "Response::error(\$Response['message'], \$Response['code']") === 2,
             'Insert() y Delete() deben propagar el codigo y mensaje de la logica de negocio');
 
@@ -639,7 +671,7 @@ class gestionDocumentosTesting extends ControllerBase {
             [$base, $nombre] = $datos;
             $esperadas[$nombre.'_listado']        = ['1 '.$base.'/listAll',           'gestionDocumentos->listAll_'.$tipo,        1];
             $esperadas[$nombre.'_busqueda']       = ['2 '.$base.'/search',            'gestionDocumentos->UpdateList_'.$tipo,     1];
-            $esperadas[$nombre.'_refrescar']      = ['1 '.$base.'/updateList',        'gestionDocumentos->UpdateList_'.$tipo,     2];
+            $esperadas[$nombre.'_refrescar']      = ['1 '.$base.'/updateList',        'gestionDocumentos->UpdateList_'.$tipo,     1];
             $esperadas[$nombre.'_ver']            = ['1 '.$base.'/view/@id',          'gestionDocumentos->View_'.$tipo,           1];
             $esperadas[$nombre.'_imprimir']       = ['1 '.$base.'/print/@id',         'gestionDocumentos->Print_'.$tipo,          1];
             $esperadas[$nombre.'_visualizar']     = ['1 '.$base.'/noPrint/@id',       'gestionDocumentos->noPrint_'.$tipo,        1];
@@ -722,7 +754,7 @@ class gestionDocumentosTesting extends ControllerBase {
         }
         $faltan = [];
         foreach (array_keys($controladoresRutas) as $controlador) {
-            if (!str_contains($instalador, "\$RutaController .= ',\"".$controlador."\"'") && !str_contains($instalador, "\$RutaController  = '\"".$controlador."\"'")) {
+            if (!str_contains($instalador, "\$RutaController .= ',".$controlador."';") && !str_contains($instalador, "\$RutaController  = '".$controlador."';")) {
                 $faltan[] = $controlador;
             }
         }
@@ -1070,12 +1102,21 @@ class gestionDocumentosTesting extends ControllerBase {
             'Sistema_Ciudad' => 'Santiago', 'Sistema_Comuna' => 'Providencia',
             'Sistema_Fono1' => '', 'Sistema_Fono2' => '',
         ];
+        // Print recibe las filas de detalle del documento (no los catalogos de los formularios)
+        $imprimir['arrItems']     = [['Item' => 'Item de prueba', 'Number' => 2, 'ValorTotal' => 20000]];
+        $imprimir['arrProductos'] = [['Bodega' => 'Bodega Prueba', 'TipoMovimiento' => 'Egreso', 'ProductoNombre' => 'Producto Prueba', 'ProductoCantidad' => 1, 'UnidadMedida' => 'un', 'ProductoValor' => 50000]];
+        $imprimir['arrServicios'] = [['ServicioNombre' => 'Servicio Prueba', 'ServicioCantidad' => 1, 'ServicioValor' => 49000]];
+        $imprimir['arrGuias']     = [['idFacturacionRel' => 40, 'Documento' => 'Guia Despacho', 'N_Doc' => 900, 'Creacion_fecha' => '2026-01-01', 'ValorTotal' => 10000]];
         $imprimir['Imprimir'] = 0;
         $html = $this->renderizarVista($this->rutaModulo('../views/'.self::CONTROLADOR.'-Print.php'), $imprimir, $BASE, $f3);
         $this->addCase($results, 'print_render', $html !== '', 'la vista Print no produjo HTML');
         $this->addCase($results, 'print_emisor', str_contains($html, 'Emisor Prueba'), 'el documento no muestra el emisor');
         $this->addCase($results, 'print_cliente', str_contains($html, 'Entidad Prueba SpA'), 'el documento no muestra el cliente');
         $this->addCase($results, 'print_numero', str_contains($html, '1001'), 'el documento no muestra el numero');
+        $this->addCase($results, 'print_detalle_filas',
+            str_contains($html, 'Item de prueba') && str_contains($html, 'Producto Prueba (Egreso Bodega Prueba)')
+            && str_contains($html, 'Servicio Prueba') && str_contains($html, 'Guia Despacho 900'),
+            'el documento no pinta las filas de items, productos, servicios y guias');
 
         /*====================================*/
         // Resumen y Resumen-Update por fuente (formulario de edicion y pestanas)
@@ -1272,8 +1313,8 @@ class gestionDocumentosTesting extends ControllerBase {
         $arrVistas = array_values(array_filter($arrVistas, static function ($r) {
             return !preg_match('/-Resumen-(Guias|Items|Pagos|Productos|Servicios)-/', basename($r));
         }));
-        $this->addCase($results, 'hay_vistas', count($arrVistas) === 8,
-            'se esperaban 8 vistas propias de '.self::CONTROLADOR.' y se encontraron '.count($arrVistas));
+        $this->addCase($results, 'hay_vistas', count($arrVistas) === 9,
+            'se esperaban 9 vistas propias de '.self::CONTROLADOR.' (con el fragmento UpdateListRows) y se encontraron '.count($arrVistas));
 
         foreach ($arrVistas as $ruta) {
             $nombre = basename($ruta);
@@ -1309,8 +1350,8 @@ class gestionDocumentosTesting extends ControllerBase {
         $controlador = $this->fuenteControlador();
         $this->addCase($results, 'controlador_sin_concat_sql', !preg_match('/\.\s*\$_(POST|GET|REQUEST)/', $controlador),
             'el controlador concatena superglobales en una cadena SQL');
-        $this->addCase($results, 'controlador_parametros_preparados', preg_match_all("/'params'\s*=>/", $controlador) === 30,
-            'las 30 consultas deben declarar la clave params (consultas preparadas)');
+        $this->addCase($results, 'controlador_parametros_preparados', preg_match_all("/'params'\s*=>/", $controlador) === 31,
+            'las 31 consultas (30 previas y la de anti-duplicado) deben declarar la clave params (consultas preparadas)');
         $this->addCase($results, 'controlador_sin_get', !str_contains($controlador, '$_GET') && !str_contains($controlador, '$_REQUEST'),
             'el controlador lee $_GET/$_REQUEST; solo debe usar $_POST y parametros de ruta cifrados');
         $this->addCase($results, 'in_con_marcadores', str_contains($controlador, "array_fill(0, count(\$ElementsIDs), '?')") && str_contains($controlador, '(int)$PostData[\'idFacturacionRel\']'),
@@ -1320,9 +1361,10 @@ class gestionDocumentosTesting extends ControllerBase {
         // updateFact() interpola el ID en subselects: debe forzarlo a entero antes
         /*====================================*/
         $posCast   = strpos($controlador, '$FacturacionID = (int)$FacturacionID;');
-        $posSelect = strpos($controlador, "\$Data .= ',");
-        $this->addCase($results, 'updatefact_id_entero', $posCast !== false && $posSelect !== false && $posCast < $posSelect,
-            'updateFact() no fuerza el ID a entero antes de interpolarlo en el SQL');
+        $posSelect = strpos($controlador, "\$Data .= '", (int)$posCast);
+        $this->addCase($results, 'updatefact_id_entero', $posCast !== false && $posSelect !== false && $posCast < $posSelect
+            && substr_count($controlador, "WHERE idFacturacion = ?) AS Total") === 3 && str_contains($controlador, "'params'  => [\$FacturacionID, \$FacturacionID]"),
+            'updateFact() no fuerza el ID a entero antes de armar el SQL o los subselects no lo reciben como parametro preparado');
 
         /************************************/
         // Retorno los datos
@@ -1399,6 +1441,124 @@ class gestionDocumentosTesting extends ControllerBase {
         }
 
         return $niveles;
+    }
+
+    /******************************************************************************/
+    /*                  INSTALADOR: UNIQUE DE IDEMPOTENCIA (ADR-0034)             */
+    /******************************************************************************/
+    /**
+     * Verifica, contra el fuente del instalador, el UNIQUE de la clave natural del documento
+     * (`idTipo`, `idDocumentos`, `idEntidad`, `N_Doc`) en `facturacion_listado`: que se cree en
+     * `optimizeTables()` solo tras comprobar duplicados previos (ignorando `N_Doc` NULL), que se omita
+     * con aviso si los hay y que el indice vivo en la BD, si existe, tenga las columnas esperadas.
+     * No ejecuta `InstallModule()`.
+     *
+     * @return array Resultado por caso
+     */
+    public function instaladorUniqueDocumentosTest(){
+
+        $results = [];
+        $fuente  = $this->codigoFuente($this->rutaModulo('../installer/'.self::INSTALADOR.'.php'));
+        $this->addCase($results, 'unique_instalador_legible', $fuente !== '', 'no se pudo leer el fuente del instalador');
+        if ($fuente === '') {
+            return $results;
+        }
+
+        // Cuerpo de optimizeTables() y del comprobador de duplicados
+        $optimiza = $this->cuerpoMetodoClase(self::INSTALADOR, 'optimizeTables');
+        $seguro   = $this->cuerpoMetodoClase(self::INSTALADOR, 'uniqueDocumentoSeguro');
+
+        // Regresion: los catalogos de modulos (FunctionsModulosCatalogo) y el MCP leen optimizeTables() sobre un
+        // installer creado SIN constructor (sin BD); no debe lanzar ni exigir conexion.
+        try {
+            $sinBD  = (new ReflectionClass(self::INSTALADOR))->newInstanceWithoutConstructor();
+            $listaO = $sinBD->optimizeTables();
+            $this->addCase($results, 'optimizetables_sin_conexion', is_array($listaO) && count($listaO) >= 6,
+                'optimizeTables() debe devolver el arreglo de sentencias sin conexion a la BD');
+        } catch (\Throwable $e) {
+            $this->addCase($results, 'optimizetables_sin_conexion', false, 'optimizeTables() lanzo sin conexion: '.$e->getMessage());
+        }
+
+        $this->addCase($results, 'unique_en_optimizeTables',
+            str_contains($optimiza, 'ADD UNIQUE INDEX IF NOT EXISTS uk_facturacion_tipo_doc_entidad_ndoc (idTipo, idDocumentos, idEntidad, N_Doc)')
+            && str_contains($optimiza, 'ALTER TABLE facturacion_listado'),
+            'optimizeTables() debe crear (idempotente) el UNIQUE (idTipo, idDocumentos, idEntidad, N_Doc) sobre facturacion_listado');
+        $this->addCase($results, 'unique_condicionado_a_comprobacion',
+            $this->enOrden($optimiza, ['uniqueDocumentoSeguro()', 'if($uniqueDoc)', 'ADD UNIQUE INDEX']),
+            'el UNIQUE solo debe anadirse si uniqueDocumentoSeguro() lo autoriza (comprobacion antes del ALTER)');
+        $this->addCase($results, 'unique_comprueba_duplicados',
+            str_contains($seguro, 'GROUP BY idTipo, idDocumentos, idEntidad, N_Doc HAVING COUNT(*) > 1')
+            && str_contains($seguro, 'N_Doc IS NOT NULL'),
+            'uniqueDocumentoSeguro() debe buscar duplicados con GROUP BY ... HAVING COUNT(*) > 1 ignorando N_Doc NULL');
+        $this->addCase($results, 'unique_omite_con_aviso',
+            $this->enOrden($seguro, ['!empty($xDup[\'data\'])', 'AuditLogger::log', 'return false']),
+            'con duplicados debe avisar (AuditLogger) y devolver false para omitir el indice');
+        $this->addCase($results, 'unique_tabla_nueva_segura',
+            str_contains($seguro, 'information_schema.tables') && str_contains($seguro, "'n'] ?? 0) === 0"),
+            'si la tabla aun no existe (la crea la misma instalacion) el indice debe poder crearse');
+        $this->addCase($results, 'unique_fallo_comprobacion_omite',
+            substr_count($seguro, "=== false") >= 2,
+            'si falla la comprobacion (tabla o duplicados) el indice debe omitirse, no crearse a ciegas');
+        $this->addCase($results, 'unique_columnas_listTables',
+            str_contains($fuente, '`idTipo` int(10) unsigned NOT NULL')
+            && str_contains($fuente, '`N_Doc` varchar(60) CHARACTER SET latin1 COLLATE latin1_swedish_ci NULL DEFAULT NULL'),
+            'N_Doc debe seguir siendo NULL por defecto (un UNIQUE admite varios NULL: documentos sin numero)');
+
+        // Indice vivo (si el instalador lo creo): columnas exactas y unicidad
+        try {
+            $filas = $this->getDBConn()->exec("SHOW INDEX FROM facturacion_listado WHERE Key_name = 'uk_facturacion_tipo_doc_entidad_ndoc'");
+        } catch (Throwable $e) {
+            $filas = null;
+            $this->addCase($results, 'unique_indice_vivo_consulta', false, 'no se pudo consultar los indices de facturacion_listado: '.$e->getMessage());
+        }
+        if (is_array($filas)) {
+            if (empty($filas)) {
+                $results['unique_indice_vivo'] = 'OK (omitido: el indice no esta creado; esperado si hay duplicados previos o falta reinstalar)';
+            } else {
+                $cols = [];
+                foreach ($filas as $f) {
+                    $cols[(int)$f['Seq_in_index']] = $f['Column_name'];
+                    $unico = (int)$f['Non_unique'] === 0;
+                }
+                ksort($cols);
+                $this->addCase($results, 'unique_indice_vivo',
+                    !empty($unico) && array_values($cols) === ['idTipo', 'idDocumentos', 'idEntidad', 'N_Doc'],
+                    'el indice vivo debe ser UNIQUE (idTipo, idDocumentos, idEntidad, N_Doc) y es ('.implode(',', $cols).')');
+            }
+        }
+
+        /************************************/
+        // Retorno los datos
+        return $results;
+
+    }
+
+    /*******************************************************************/
+    // Fuente de un metodo (publico o privado) de una clase
+    /*******************************************************************/
+    private function cuerpoMetodoClase(string $clase, string $metodo): string{
+        try {
+            $r      = new ReflectionMethod($clase, $metodo);
+            $lineas = file((string)$r->getFileName());
+            return is_array($lineas) ? implode('', array_slice($lineas, $r->getStartLine() - 1, $r->getEndLine() - $r->getStartLine() + 1)) : '';
+        } catch (Throwable $e) {
+            return '';
+        }
+    }
+
+    /*******************************************************************/
+    // Indica si los fragmentos aparecen en ese orden
+    /*******************************************************************/
+    private function enOrden(string $texto, array $fragmentos): bool{
+        $desde = 0;
+        foreach ($fragmentos as $f) {
+            $pos = strpos($texto, $f, $desde);
+            if ($pos === false) {
+                return false;
+            }
+            $desde = $pos + strlen($f);
+        }
+        return true;
     }
 
 }

@@ -175,6 +175,8 @@ class vehiculosListadoDocumentosTesting extends ControllerBase {
         $dirVistas = dirname($rutaVista).'/';
         $codigo    = (string)file_get_contents($rutaVista);
         $codigo    = preg_replace("/require_once\(\s*'([^']+)'\s*\)/", "include(\$dirVistas.'$1')", $codigo);
+        // Las vistas de tabla cargan su parcial de filas con require(__DIR__...): dentro de eval() __DIR__ seria el de la suite
+        $codigo    = str_replace('__DIR__', var_export(rtrim($dirVistas, '/'), true), $codigo);
 
         $cwd = getcwd();
         @chdir($this->rutaModulo('../../../../public'));
@@ -257,6 +259,7 @@ class vehiculosListadoDocumentosTesting extends ControllerBase {
                 'UserType'             => 2,
             ],
             'UserAccess'      => ['LevelAccess' => $nivel, 'RouteAccess' => self::RUTA_WEB],
+            'moreId'          => 'idCifradoPrueba',
             'Fnc_FormInputs'     => new UIFormInputs(),
             'Fnc_Codification'   => new FunctionsSecurityCodification(),
             'Fnc_DataDate'       => new FunctionsDataDate(),
@@ -368,7 +371,7 @@ class vehiculosListadoDocumentosTesting extends ControllerBase {
         /*====================================*/
         $arrVistas = glob($this->rutaModulo('../views/'.self::VISTA_BASE.'-*.php')) ?: [];
         $this->addCase($results, 'vistas_esperadas', count($arrVistas) === 5,
-            'se encontraron '.count($arrVistas).' vistas '.self::VISTA_BASE.'-* (esperadas 5, incluye -UpdateListRows)');
+            'se encontraron '.count($arrVistas).' vistas '.self::VISTA_BASE.'-* (esperadas 5, incluye -Resumen-Documentos-UpdateListRows)');
 
         /************************************/
         // Retorno los datos
@@ -436,8 +439,8 @@ class vehiculosListadoDocumentosTesting extends ControllerBase {
         $this->addCase($results, 'lista_filtra_por_vehiculo', str_contains($lista, "vehiculos_listado_documentos.idVehiculo = ?"),
             'UpdateList() no filtra los documentos por vehiculo');
         $this->addCase($results, 'lista_limite', substr_count($lista, "'limit'   => \$page['limit']") === 1 && str_contains($lista, '$this->getPageParams()')
-            && str_contains($lista, '$this->sliceMore(') && str_contains($lista, "header('X-Has-More: ") && str_contains($lista, "'-UpdateListRows.php'"),
-            'UpdateList() debe limitar las filas con la carga incremental (limit $page, getPageParams, sliceMore, X-Has-More y -UpdateListRows)');
+            && str_contains($lista, '$this->sliceMore(') && str_contains($lista, "header('X-Has-More: ") && str_contains($lista, "'-Resumen-Documentos-UpdateListRows.php'"),
+            'UpdateList() debe limitar las filas con la carga incremental (limit $page, getPageParams, sliceMore, X-Has-More y -Resumen-Documentos-UpdateListRows)');
 
         $view = $this->cuerpoMetodo('View');
         $this->addCase($results, 'view_filtra_por_documento', str_contains($view, "vehiculos_listado_documentos.idDocumentos = ?"),
@@ -499,8 +502,8 @@ class vehiculosListadoDocumentosTesting extends ControllerBase {
         $this->addCase($results, 'insert_requeridos', str_contains($insert, "'required'  => 'idTipo,idVehiculo,Nombre,FechaCreacion'"),
             'Insert() no exige idTipo,idVehiculo,Nombre,FechaCreacion');
         $this->addCase($results, 'insert_orden_transaccion',
-            $this->enOrden($insert, ['Base_transactionBegin()', 'Base_insert(', 'failOperation(', 'Base_transactionCommit()', 'Response::success(']),
-            'Insert() debe seguir el orden Begin -> Base_insert -> failOperation -> Commit -> Response::success');
+            $this->enOrden($insert, ['Base_transactionBegin()', 'Base_insert(', 'Base_transactionRollback()', 'Base_transactionCommit()', 'Response::success(']),
+            'Insert() debe seguir el orden Begin -> Base_insert -> Rollback -> Commit -> Response::success');
         $this->addCase($results, 'insert_archivo_identificador', str_contains($insert, "'Identificador' => 'NombreArchivo'"),
             'Insert() no declara el campo de archivo NombreArchivo');
         $this->addCase($results, 'insert_archivo_nombre_generado', str_contains($insert, "generarNombreArchivo('VehiculoDoc')"),
@@ -529,8 +532,8 @@ class vehiculosListadoDocumentosTesting extends ControllerBase {
         $this->addCase($results, 'update_requeridos', str_contains($update, "'required'  => 'idDocumentos,idTipo,Nombre'"),
             'Update() no exige idDocumentos,idTipo,Nombre');
         $this->addCase($results, 'update_orden_transaccion',
-            $this->enOrden($update, ['Base_transactionBegin()', 'Base_update(', 'failOperation(', 'Base_transactionCommit()', 'Response::success(']),
-            'Update() debe seguir el orden Begin -> Base_update -> failOperation -> Commit -> Response::success');
+            $this->enOrden($update, ['Base_transactionBegin()', 'Base_update(', 'Base_transactionRollback()', 'Base_transactionCommit()', 'Response::success(']),
+            'Update() debe seguir el orden Begin -> Base_update -> Rollback -> Commit -> Response::success');
 
         /*====================================*/
         // Delete: verbo DELETE, transaccion y borrado del archivo fisico
@@ -545,8 +548,8 @@ class vehiculosListadoDocumentosTesting extends ControllerBase {
         $this->addCase($results, 'delete_archivo_fisico', str_contains($delete, "'files'       => 'NombreArchivo'"),
             'Delete() no elimina el archivo fisico NombreArchivo');
         $this->addCase($results, 'delete_orden_transaccion',
-            $this->enOrden($delete, ["REQUEST_METHOD'] !== 'DELETE'", 'Base_transactionBegin()', 'Base_delete(', 'failOperation(', 'Base_transactionCommit()', 'Response::success(']),
-            'Delete() debe seguir el orden verbo -> Begin -> Base_delete -> failOperation -> Commit -> Response::success');
+            $this->enOrden($delete, ["REQUEST_METHOD'] !== 'DELETE'", 'Base_transactionBegin()', 'Base_delete(', 'Base_transactionRollback()', 'Base_transactionCommit()', 'Response::success(']),
+            'Delete() debe seguir el orden verbo -> Begin -> Base_delete -> Rollback -> Commit -> Response::success');
 
         /*====================================*/
         // Ninguna escritura arma SQL a mano

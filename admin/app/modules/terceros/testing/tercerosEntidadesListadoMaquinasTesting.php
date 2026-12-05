@@ -92,6 +92,16 @@ class tercerosEntidadesListadoMaquinasTesting extends ControllerBase {
     }
 
     /*******************************************************************/
+    // El instalador lista el controlador en RutaController() (cadena CSV)
+    /*******************************************************************/
+    private function instaladorListaControlador(string $instalador, string $controlador): bool{
+        if (!preg_match('/function\s+RutaController\s*\(\)\s*\{(.*?)return\s+\$RutaController/s', $instalador, $m)) {
+            return false;
+        }
+        return preg_match('/[\'"],?'.preg_quote($controlador, '/').'[\'"]/', $m[1]) === 1;
+    }
+
+    /*******************************************************************/
     // Fuente del controlador completo
     /*******************************************************************/
     private function fuenteControlador(): string{
@@ -412,7 +422,7 @@ class tercerosEntidadesListadoMaquinasTesting extends ControllerBase {
             'UpdateList() no une el nombre de la maquina y el estado');
         $this->addCase($results, 'lista_orden', str_contains($lista, 'terceros_entidades_listado_maquinas.Fecha DESC'),
             'UpdateList() no ordena por fecha descendente');
-        $this->addCase($results, 'lista_limite', str_contains($lista, "'limit'   => \$page['limit']") && str_contains($lista, '$this->getPageParams()') && str_contains($lista, '$this->sliceMore(') && !str_contains($lista, 'N_MaxItems'),
+        $this->addCase($results, 'lista_limite', str_contains($lista, "'limit'   => \$page['limit']") && str_contains($lista, '$this->getPageParams()') && str_contains($lista, '$this->sliceMore(') && !preg_match('/ConfigAPP::APP\[[^\]]*N_MaxItems/', $lista),
             'UpdateList() debe acotar las filas por bloques con getPageParams()/sliceMore() (carga incremental, ADR-0022)');
         $this->addCase($results, 'lista_entrega_datos', str_contains($lista, "'arrMaq'") && str_contains($lista, "'Fnc_DataDate'"),
             'UpdateList() no entrega arrMaq y Fnc_DataDate a la vista');
@@ -461,9 +471,9 @@ class tercerosEntidadesListadoMaquinasTesting extends ControllerBase {
 
         $results = [];
 
-        foreach (['Insert', 'Update', 'Delete'] as $metodo) {
-            $this->firmaMetodo($results, $metodo, 0, 0);
-        }
+        $this->firmaMetodo($results, 'Insert', 1, 1);
+        $this->firmaMetodo($results, 'Update', 1, 1);
+        $this->firmaMetodo($results, 'Delete', 0, 0);
         $this->addCase($results, 'sin_delFiles', !method_exists(self::CONTROLADOR, 'delFiles'),
             'el controlador expone delFiles() y no maneja archivos');
 
@@ -475,12 +485,13 @@ class tercerosEntidadesListadoMaquinasTesting extends ControllerBase {
             $cuerpo    = $this->cuerpoMetodo($metodo);
             $posBegin  = (int)strpos($cuerpo, 'Base_transactionBegin()');
             $posOp     = (int)strpos($cuerpo, $llamada);
-            $posFail   = (int)strpos($cuerpo, 'failOperation(');
+            $posFail   = (int)strpos($cuerpo, 'Base_transactionRollback()', $posOp);
             $posCommit = (int)strpos($cuerpo, 'Base_transactionCommit()');
             $posResp   = (int)strpos($cuerpo, 'Response::success(');
             $this->addCase($results, strtolower($metodo).'_transaccion_completa',
-                $posBegin > 0 && $posOp > 0 && $posFail > 0 && $posCommit > 0 && $posResp > 0,
-                $metodo.'() debe usar Begin, '.$llamada.', failOperation, Commit y Response::success');
+                $posBegin > 0 && $posOp > 0 && $posFail > 0 && $posCommit > 0 && $posResp > 0
+                && preg_match('/Base_transactionRollback\(\);\s*(?:\/\/[^\n]*\s*)*(?:if \(is_array\([^\n]*\) \{\s*(?:\/\/[^\n]*\s*)*Response::error\([^\n]*\);\s*\}\s*(?:\/\/[^\n]*\s*)*)?Response::error\(\'[^\']+\', 500, \$Response\[\'error\'\] \?\? \'\'\);/', $cuerpo) === 1,
+                $metodo.'() debe usar Begin, '.$llamada.', Base_transactionRollback + Response::error(500) si la operacion falla, Commit y Response::success');
             $this->addCase($results, strtolower($metodo).'_transaccion_orden',
                 $posBegin < $posOp && $posOp < $posFail && $posFail < $posCommit && $posCommit < $posResp,
                 $metodo.'() ejecuta la transaccion en un orden incorrecto');
@@ -623,7 +634,7 @@ class tercerosEntidadesListadoMaquinasTesting extends ControllerBase {
         // Instalador: el controlador forma parte del permiso raiz
         /*====================================*/
         $instalador = $this->codigoFuente($this->rutaModulo('../installer/'.self::INSTALADOR.'.php'));
-        $this->addCase($results, 'instalador_lista_controlador', str_contains($instalador, '"'.self::CONTROLADOR.'"'),
+        $this->addCase($results, 'instalador_lista_controlador', $this->instaladorListaControlador($instalador, self::CONTROLADOR),
             'RutaController() del instalador no incluye '.self::CONTROLADOR);
 
         /*====================================*/

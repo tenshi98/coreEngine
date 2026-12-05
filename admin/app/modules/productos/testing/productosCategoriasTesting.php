@@ -147,8 +147,8 @@ class productosCategoriasTesting extends ControllerBase {
         } catch (Throwable $e) {
             return [];
         }
-        preg_match_all('/"([^"]+)"/', $cadena, $matches);
-        return $matches[1] ?? [];
+        // RutaController() devuelve los controladores separados por coma
+        return array_values(array_filter(array_map('trim', explode(',', $cadena)), 'strlen'));
     }
 
     /*******************************************************************/
@@ -444,11 +444,15 @@ class productosCategoriasTesting extends ControllerBase {
         $this->addCase($results, 'insert_unicidad',
             (bool)preg_match("/'unique'\s*=>\s*'Nombre'/", $codigo),
             'Insert() no declara la unicidad de Nombre');
+        // Cuerpo de Insert(): desde su firma hasta la de Update()
+        preg_match('/public function Insert\(.*?(?=public function Update\()/s', $codigo, $mInsert);
+        $insert = $mInsert[0] ?? '';
         $this->addCase($results, 'insert_transaccion',
-            str_contains($codigo, 'Base_transactionBegin()')
-            && str_contains($codigo, 'Base_transactionCommit()')
-            && str_contains($codigo, 'failOperation('),
-            'Insert() debe abrir transaccion y revertir con failOperation');
+            substr_count($insert, 'Base_transactionBegin()') === 1
+            && substr_count($insert, 'Base_transactionCommit()') === 1
+            && substr_count($insert, 'Base_transactionRollback()') === 2
+            && substr_count($insert, "Response::error('Error al operar con la Base de Datos', 500,") === 2,
+            'Insert() debe abrir transaccion y revertirla con Base_transactionRollback() y Response::error() 500 ante el fallo de escritura y de confirmacion');
         $this->addCase($results, 'insert_respuesta', str_contains($codigo, 'Response::success('),
             'Insert() no responde con Response::success()');
 

@@ -462,10 +462,12 @@ class cotizacionListadoTesting extends ControllerBase {
         $this->addCase($results, 'insert_transaccion',
             str_contains($codigo, 'Base_transactionBegin()')
             && str_contains($codigo, 'Base_transactionCommit()')
-            && str_contains($codigo, 'failOperation('),
-            'el controlador debe abrir/confirmar transaccion y fallar con failOperation');
-        $this->addCase($results, 'insert_rollback_por_paso', substr_count($codigo, 'failOperation(') >= 6,
-            'Insert()/Delete() deben revertir con failOperation en cada paso que puede fallar');
+            && substr_count($codigo, 'Base_transactionRollback()') === 13
+            && substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500, ") === 10,
+            'el controlador debe abrir/confirmar transaccion y revertir con 13 Base_transactionRollback() explicitos (Insert 6, Update 4 y Delete 3) y 10 respuestas 500 de la Base de Datos');
+        $this->addCase($results, 'insert_rollback_por_paso',
+            preg_match_all("/Base_transactionRollback\(\);(?:(?!Base_transactionRollback)[\s\S])*?Response::error\(/", $codigo) === 13,
+            'Insert()/Update()/Delete() deben responder con Response::error() justo despues de cada uno de los 13 Base_transactionRollback()');
         $this->addCase($results, 'insert_detalle_masivo', substr_count($codigo, 'Base_insertMultiple(') === 3,
             'Insert() no inserta items, productos y servicios con Base_insertMultiple()');
         $this->addCase($results, 'insert_tablas_detalle',
@@ -517,8 +519,8 @@ class cotizacionListadoTesting extends ControllerBase {
         // Respuestas ante verbo incorrecto: 405 en Update, Delete y delFiles
         /*====================================*/
         $this->addCase($results, 'verbo_incorrecto_405',
-            substr_count($codigo, "Response::error('Error en el Request Method', 405)") === 3,
-            'Update/Delete/delFiles deben responder 405 ante un verbo incorrecto');
+            substr_count($codigo, "Response::error('Error en el Request Method', 405)") === 4,
+            'Insert/Update/Delete/delFiles deben responder 405 ante un verbo incorrecto');
 
         /*====================================*/
         // Verificacion de IDs descifrados antes de consultar
@@ -563,7 +565,7 @@ class cotizacionListadoTesting extends ControllerBase {
         $esperadas = [
             'listado'        => ['1 '.self::RUTA_WEB.'/listAll',         'cotizacionListado->listAll',      1],
             'busqueda'       => ['2 '.self::RUTA_WEB.'/search',          'cotizacionListado->UpdateList',   1],
-            'refrescar'      => ['1 '.self::RUTA_WEB.'/updateList',      'cotizacionListado->UpdateList',   2],
+            'refrescar'      => ['1 '.self::RUTA_WEB.'/updateList',      'cotizacionListado->UpdateList',   1],
             'ver'            => ['1 '.self::RUTA_WEB.'/view/@id',        'cotizacionListado->View',         1],
             'imprimir'       => ['1 '.self::RUTA_WEB.'/print/@id',       'cotizacionListado->Print',        1],
             'visualizar'     => ['1 '.self::RUTA_WEB.'/noPrint/@id',     'cotizacionListado->noPrint',      1],
@@ -627,7 +629,7 @@ class cotizacionListadoTesting extends ControllerBase {
         $instalador = $this->fuenteInstalador();
         $this->addCase($results, 'instalador_ruta_controlador', str_contains($instalador, "'RutaController' => 'cotizacionListado'"),
             'el permiso del modulo no declara el controlador cotizacionListado');
-        $this->addCase($results, 'instalador_desinstala_controlador', str_contains($instalador, "\$RutaController  = '\"cotizacionListado\"'"),
+        $this->addCase($results, 'instalador_desinstala_controlador', str_contains($instalador, "\$RutaController  = 'cotizacionListado';"),
             'RutaController() del instalador no lista cotizacionListado y dejaria rutas huerfanas');
 
         /************************************/
@@ -985,6 +987,9 @@ class cotizacionListadoTesting extends ControllerBase {
         $imprimir['rowData']['EntidadesDireccion'] = 'Calle 2';
         $imprimir['rowData']['EntidadesComuna']    = 'Providencia';
         $imprimir['rowData']['EntidadesCiudad']    = 'Santiago';
+        // Print recibe las filas de detalle de la cotizacion (no los catalogos de los formularios)
+        $imprimir['arrProductos'] = [['ProductoNombre' => 'Producto Prueba', 'ProductoCantidad' => 1, 'ProductoValor' => 50000, 'UnidadMedida' => 'un']];
+        $imprimir['arrServicios'] = [['ServicioNombre' => 'Servicio Prueba', 'ServicioCantidad' => 1, 'ServicioValor' => 49000]];
         $imprimir['Imprimir'] = 0;
         $html = $this->renderizarVista($this->rutaModulo('../views/'.self::CONTROLADOR.'-Print.php'),
             $imprimir, $BASE, $f3);
@@ -995,6 +1000,9 @@ class cotizacionListadoTesting extends ControllerBase {
             'el documento no muestra el cliente');
         $this->addCase($results, 'print_numero', str_contains($html, '77'),
             'el documento no muestra el numero de cotizacion');
+        $this->addCase($results, 'print_detalle_filas',
+            str_contains($html, 'Item de prueba') && str_contains($html, 'Producto Prueba') && str_contains($html, 'Servicio Prueba'),
+            'el documento no pinta las filas de items, productos y servicios');
 
         /************************************/
         // Retorno los datos
@@ -1242,10 +1250,11 @@ class cotizacionListadoTesting extends ControllerBase {
         // antes de armar la cadena (los sub-recursos lo reciben de $_POST)
         /*====================================*/
         $posCast   = strpos($controlador, '$CotizacionID = (int)$CotizacionID;');
-        $posSelect = strpos($controlador, "\$Data .= ',");
+        $posSelect = strpos($controlador, "\$Data .= '", (int)$posCast);
         $this->addCase($results, 'updatecotizacion_id_entero',
-            $posCast !== false && $posSelect !== false && $posCast < $posSelect,
-            'updateCotizacion() no fuerza el ID a entero antes de interpolarlo en el SQL');
+            $posCast !== false && $posSelect !== false && $posCast < $posSelect
+            && substr_count($controlador, "WHERE idCotizacion = ?)") >= 4 && str_contains($controlador, '$Params = [$CotizacionID,$CotizacionID];'),
+            'updateCotizacion() no fuerza el ID a entero antes de armar el SQL o los subselects no lo reciben como parametro preparado');
         $this->addCase($results, 'updatecotizacion_sin_id_crudo_en_where',
             !preg_match('/WHERE idCotizacion=\'\.\$_(POST|GET|REQUEST)/', $controlador),
             'updateCotizacion() interpola una superglobal en el SQL');

@@ -103,7 +103,9 @@ class FunctionsMachineLearningTesting extends ControllerBase {
         }
 
         $publicos = array_filter($ref->getMethods(ReflectionMethod::IS_PUBLIC), function ($m) { return $m->class === 'FunctionsMachineLearning'; });
-        $this->addCase($results, 'doce_metodos_publicos', count($publicos) === 12, 'se esperaban 12 y hay '.count($publicos));
+        $this->addCase($results, 'catorce_metodos_publicos', count($publicos) === 14, 'se esperaban 14 metodos publicos (incluido runPhpMl) y hay '.count($publicos));
+        $this->addCase($results, 'runPhpMl_publico', method_exists('FunctionsMachineLearning', 'runPhpMl') && (new ReflectionMethod('FunctionsMachineLearning', 'runPhpMl'))->isPublic(),
+            'runPhpMl() debe existir y ser publico');
 
         $fuente = is_file($ruta) ? (string) file_get_contents($ruta) : '';
         $this->addCase($results, 'sin_unserialize', stripos($fuente, 'unserialize') === false, 'el helper no puede usar unserialize');
@@ -119,6 +121,15 @@ class FunctionsMachineLearningTesting extends ControllerBase {
         $ML = new FunctionsMachineLearning();
         $this->addCase($results, 'loadPhpMl_true', $ML->loadPhpMl() === true, 'debe devolver true con la libreria presente');
         $this->addCase($results, 'loadPhpMl_idempotente', $ML->loadPhpMl() === true, 'la segunda carga debe devolver true');
+        // runPhpMl: devuelve lo que devuelve el callable y restaura error_reporting (tambien ante una excepcion)
+        $antes   = error_reporting();
+        $dentro  = null;
+        $valor   = $ML->runPhpMl(function () use (&$dentro) { $dentro = error_reporting(); return 42; });
+        $this->addCase($results, 'runPhpMl_devuelve_valor', $valor === 42, 'runPhpMl() debe devolver lo que devuelve el callable (devolvio '.var_export($valor, true).')');
+        $this->addCase($results, 'runPhpMl_suprime_deprecated', $dentro === ($antes & ~E_DEPRECATED), 'dentro de runPhpMl() E_DEPRECATED debe estar suprimido');
+        $this->addCase($results, 'runPhpMl_restaura_reporting', error_reporting() === $antes, 'runPhpMl() debe restaurar error_reporting al terminar');
+        try { $ML->runPhpMl(function () { throw new RuntimeException('prueba'); }); } catch (RuntimeException $e) { /* esperado */ }
+        $this->addCase($results, 'runPhpMl_restaura_ante_excepcion', error_reporting() === $antes, 'runPhpMl() debe restaurar error_reporting aunque el callable lance una excepcion');
         $this->addCase($results, 'kmeans_disponible', class_exists('Phpml\\Clustering\\KMeans'), 'Phpml\\Clustering\\KMeans no se carga');
         $this->addCase($results, 'randomforest_disponible', class_exists('Phpml\\Classification\\Ensemble\\RandomForest'), 'RandomForest no se carga');
         return $results;

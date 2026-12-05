@@ -349,7 +349,7 @@ class kanbanTablerosTesting extends ControllerBase {
         $this->addCase($results, 'listall_maneja_fallo',
             substr_count($codigo, 'showError(1, $f3, $result)') === 1
             && str_contains($codigo, 'mergeResponses([$arrList,$arrColores,$arrCierre])')
-            && str_contains($codigo, "if(\$arrList['status'] && \$arrColores['status'] && \$arrCierre['status'])"),
+            && str_contains($codigo, "if(\$arrList['status'] === true && \$arrColores['status'] === true && \$arrCierre['status'] === true)"),
             'listAll() debe comprobar el status de sus tres consultas y usar showError(1)/mergeResponses()');
         $this->addCase($results, 'fragmentos_manejan_fallo',
             substr_count($codigo, 'showError(2, $f3, $result)') === 3 && substr_count($codigo, 'mergeResponses(') === 4,
@@ -384,8 +384,8 @@ class kanbanTablerosTesting extends ControllerBase {
         $this->addCase($results, 'busqueda_sin_exactos_ni_rango',
             str_contains($codigo, "\$WhereData_int     = '';") && str_contains($codigo, "\$WhereData_between = '';"),
             'UpdateList() solo debe buscar por Nombre (sin campos exactos ni rangos)');
-        $this->addCase($results, 'busqueda_valida_fechas', str_contains($codigo, 'searchValidateDates(') && str_contains($codigo, 'Response::error($RespDataBetween, 500)'),
-            'UpdateList() no valida las fechas con searchValidateDates() ni responde 500');
+        $this->addCase($results, 'busqueda_valida_fechas', str_contains($codigo, 'searchValidateDates(') && str_contains($codigo, 'Response::error($RespDataBetween, 400)'),
+            'UpdateList() no valida las fechas con searchValidateDates() ni responde 400');
         $this->addCase($results, 'busqueda_where_preparado', substr_count($codigo, '$this->searchWhere(') === 3,
             'UpdateList() no construye el WHERE con los tres tipos de searchWhere()');
         $this->addCase($results, 'busqueda_tabla', substr_count($codigo, "'kanban_estados', ") === 3,
@@ -418,7 +418,7 @@ class kanbanTablerosTesting extends ControllerBase {
     /**
      * Verifica `Insert`, `Update` y `Delete` SIN ejecutarlos: verbo HTTP, chequeo de datos,
      * campos obligatorios y unicos, delimitacion por idKanbanEstado y respuestas al cliente.
-     * El CRUD envuelve cada escritura en una transaccion Base_transactionBegin/Commit; los fallos pasan a failOperation.
+     * El CRUD envuelve cada escritura en una transaccion Base_transactionBegin/Commit; los fallos revierten con Base_transactionRollback() y responden 500 con Response::error().
      *
      * @return array Resultado por caso
      */
@@ -495,11 +495,12 @@ class kanbanTablerosTesting extends ControllerBase {
             substr_count($codigo, 'Base_transactionCommit()') === 3,
             'Insert/Update/Delete deben confirmar la transaccion');
         $this->addCase($results, 'transaccion_rollback',
-            substr_count($codigo, 'Base_transactionRollback()') === 0,
-            'Insert/Update/Delete deben revertir la transaccion ante el fallo de la Base');
+            substr_count($codigo, 'Base_transactionRollback()') === 6,
+            'Insert/Update/Delete deben revertir la transaccion ante el fallo de la Base y de la confirmacion (6 rollback)');
         $this->addCase($results, 'transaccion_rollback_antes_de_error',
-            substr_count($codigo, 'failOperation(') >= 3,
-            'cada punto de fallo de Base debe invocar failOperation');
+            substr_count($codigo, 'Base_transactionRollback();') === substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500,")
+            && substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500,") === 6,
+            'cada punto de fallo de Base debe revertir y responder 500 con Response::error()');
         $this->addCase($results, 'transaccion_commit_antes_de_exito',
             strpos($codigo, 'Base_transactionCommit()') < strpos($codigo, 'Response::success('),
             'la confirmacion debe ocurrir antes de responder con exito');
@@ -514,8 +515,8 @@ class kanbanTablerosTesting extends ControllerBase {
         $this->addCase($results, 'insert_verbo_post',
             strpos($codigo, "REQUEST_METHOD'] !== 'POST'") !== false && strpos($codigo, "REQUEST_METHOD'] !== 'POST'") < strpos($codigo, '$this->Base_insert('),
             'Insert() debe validar el verbo HTTP POST antes de escribir');
-        $this->addCase($results, 'respuesta_500', substr_count($codigo, 'failOperation(') === 3,
-            'se esperaban 3 puntos failOperation (Insert, Update y Delete)');
+        $this->addCase($results, 'respuesta_500', substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500,") === 6,
+            'se esperaban 6 respuestas 500 con Response::error() (escritura y confirmacion en Insert, Update y Delete)');
 
         /************************************/
         // Retorno los datos
@@ -545,7 +546,7 @@ class kanbanTablerosTesting extends ControllerBase {
         $esperadas = [
             'listado'     => ['1 '.self::RUTA_WEB_LISTADO, 'kanbanTableros->listAll',    1],
             'busqueda'    => ['2 '.self::RUTA_WEB_SEARCH,  'kanbanTableros->UpdateList', 1],
-            'actualizar'  => ['1 '.self::RUTA_WEB_UPDLIST, 'kanbanTableros->UpdateList', 2],
+            'actualizar'  => ['1 '.self::RUTA_WEB_UPDLIST, 'kanbanTableros->UpdateList', 1],
             'ver'         => ['1 '.self::RUTA_WEB_VIEW,    'kanbanTableros->View',       1],
             'getid'       => ['1 '.self::RUTA_WEB_GETID,   'kanbanTableros->GetID',      2],
             'crear'       => ['2 '.self::RUTA_WEB,         'kanbanTableros->Insert',     3],
@@ -588,13 +589,13 @@ class kanbanTablerosTesting extends ControllerBase {
             (bool)preg_match("/'RutaWeb'\s*=>\s*'".preg_quote(self::RUTA_WEB, '/')."'/", $instalador)
             && (bool)preg_match("/'RutaController'\s*=>\s*'kanbanTableros'/", $instalador),
             'el instalador no declara el permiso de tableros con su ruta y controlador');
-        $this->addCase($results, 'instalador_tableros_categoria_administracion',
-            (bool)preg_match("/'idPermisosCat'\s*=>\s*'1',\s*\/\/ Administraci\S+\s*\n\s*'idEstado'[^\n]*\n\s*'idTipo'\s*=>\s*'1',\s*\/\/ Crud Normal\s*\n\s*'Nombre'\s*=>\s*'Proyectos - Tableros'/", $instalador),
-            'el permiso de tableros debe ser un Crud Normal de la categoria Administracion');
+        $this->addCase($results, 'instalador_tableros_categoria_mantencion_sistema',
+            (bool)preg_match("/'idPermisosCat'\s*=>\s*'10',\s*\/\/ Mantenci\S+ Sistema\s*\n\s*'idEstado'[^\n]*\n\s*'idTipo'\s*=>\s*'1',\s*\/\/ Crud Normal\s*\n\s*'Nombre'\s*=>\s*'Proyectos - Tableros'/", $instalador),
+            'el permiso de tableros debe ser un Crud Normal de la categoria 10 (mantencionSistema)');
         $this->addCase($results, 'instalador_tableros_nivel_completo',
             (bool)preg_match("/'idLevelLimit'\s*=>\s*'4',[^\n]*\n\s*'RutaWeb'\s*=>\s*'".preg_quote(self::RUTA_WEB, '/')."'/", $instalador),
             'el permiso de tableros debe tener nivel limite 4 (ver/editar/crear/borrar)');
-        $this->addCase($results, 'instalador_desinstala_tableros', str_contains($instalador, '"kanbanTableros"'),
+        $this->addCase($results, 'instalador_desinstala_tableros', (bool)preg_match("/\\\$RutaController\\s*\\.?=\\s*'[,]?kanbanTableros'/", $instalador),
             'RutaController() no lista kanbanTableros y dejaria rutas huerfanas al desinstalar');
 
         /************************************/

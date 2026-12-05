@@ -159,6 +159,8 @@ class vehiculosListadoTesting extends ControllerBase {
         $dirVistas = dirname($rutaVista).'/';
         $codigo    = (string)file_get_contents($rutaVista);
         $codigo    = preg_replace("/require_once\(\s*'([^']+)'\s*\)/", "include(\$dirVistas.'$1')", $codigo);
+        // Las vistas de tabla cargan su parcial de filas con require(__DIR__...): dentro de eval() __DIR__ seria el de la suite
+        $codigo    = str_replace('__DIR__', var_export(rtrim($dirVistas, '/'), true), $codigo);
 
         $cwd = getcwd();
         @chdir($this->rutaModulo('../../../../public'));
@@ -547,8 +549,9 @@ class vehiculosListadoTesting extends ControllerBase {
         $this->addCase($results, 'insert_base', str_contains($insert, 'Base_insert('),
             'Insert() no invoca Base_insert()');
         $this->addCase($results, 'insert_falla_controlada',
-            str_contains($insert, "\$Response['status'] === false") && str_contains($insert, 'failOperation('),
-            'Insert() no gestiona la respuesta fallida con failOperation()');
+            str_contains($insert, "\$Response['status'] === false") && substr_count($insert, 'Base_transactionRollback()') === 2
+            && substr_count($insert, "Response::error('Error al operar con la Base de Datos', 500,") === 2,
+            'Insert() no revierte la transaccion y responde 500 con Response::error() ante la respuesta fallida (esperados 2 rollback con 500)');
         $this->addCase($results, 'insert_respuesta', str_contains($insert, 'Response::success('),
             'Insert() no responde con Response::success()');
         $this->addCase($results, 'insert_id_cifrado', str_contains($insert, "encryptDecrypt('encrypt'"),
@@ -574,8 +577,9 @@ class vehiculosListadoTesting extends ControllerBase {
             'Update() no valida el tipo y el peso de la imagen');
         $this->addCase($results, 'update_base', str_contains($update, 'Base_update('),
             'Update() no invoca Base_update()');
-        $this->addCase($results, 'update_respuesta', str_contains($update, 'Response::success(') && str_contains($update, 'failOperation('),
-            'Update() no responde con Response::success() ni gestiona la falla con failOperation()');
+        $this->addCase($results, 'update_respuesta', str_contains($update, 'Response::success(') && substr_count($update, 'Base_transactionRollback()') === 2
+            && substr_count($update, "Response::error('Error al operar con la Base de Datos', 500,") === 2,
+            'Update() no responde con Response::success() ni revierte y responde 500 con Response::error() ante la falla (esperados 2 rollback con 500)');
 
         /*====================================*/
         // Delete: verbo DELETE, transaccion y borrado en cascada
@@ -586,8 +590,9 @@ class vehiculosListadoTesting extends ControllerBase {
         $this->addCase($results, 'delete_transaccion',
             str_contains($delete, 'Base_transactionBegin()')
             && str_contains($delete, 'Base_transactionCommit()')
-            && str_contains($delete, 'failOperation('),
-            'Delete() debe abrir y confirmar la transaccion y usar failOperation (rollback gestionado)');
+            && substr_count($delete, 'Base_transactionRollback()') === 3
+            && substr_count($delete, "Response::error('Error al operar con la Base de Datos', 500,") === 3,
+            'Delete() debe abrir y confirmar la transaccion y revertirla con 500 ante cada fallo (esperados 3 rollback: borrado, relacionados y confirmacion)');
         $this->addCase($results, 'delete_orden_transaccion',
             strpos($delete, 'Base_transactionBegin()') < strpos($delete, 'Base_delete(')
             && strpos($delete, 'Base_delete(') < strpos($delete, 'Base_transactionCommit()'),
@@ -615,8 +620,9 @@ class vehiculosListadoTesting extends ControllerBase {
             'delFiles() no invoca Base_delFiles()');
         $this->addCase($results, 'delfiles_campo', str_contains($delFiles, "'files'       => 'Direccion_img'"),
             'delFiles() no limpia el campo Direccion_img');
-        $this->addCase($results, 'delfiles_respuesta', str_contains($delFiles, 'Response::success(') && str_contains($delFiles, 'failOperation('),
-            'delFiles() no responde con Response::success() ni gestiona la falla con failOperation()');
+        $this->addCase($results, 'delfiles_respuesta', str_contains($delFiles, 'Response::success(') && substr_count($delFiles, 'Base_transactionRollback()') === 2
+            && substr_count($delFiles, "Response::error('Error al operar con la Base de Datos', 500,") === 2,
+            'delFiles() no responde con Response::success() ni revierte y responde 500 con Response::error() ante la falla (esperados 2 rollback con 500)');
 
         /*====================================*/
         // Ningun metodo de escritura arma SQL a mano
@@ -691,7 +697,7 @@ class vehiculosListadoTesting extends ControllerBase {
         $arrAcciones = [
             ['metodo' => 1, 'ruta' => self::RUTA_WEB.'/listAll',             'handler' => 'listAll',       'nivel' => 1],
             ['metodo' => 2, 'ruta' => self::RUTA_WEB.'/search',              'handler' => 'UpdateList',    'nivel' => 1],
-            ['metodo' => 1, 'ruta' => self::RUTA_WEB.'/updateList',          'handler' => 'UpdateList',    'nivel' => 2],
+            ['metodo' => 1, 'ruta' => self::RUTA_WEB.'/updateList',          'handler' => 'UpdateList',    'nivel' => 1],
             ['metodo' => 1, 'ruta' => self::RUTA_WEB.'/exportar',            'handler' => 'export',        'nivel' => 3],
             ['metodo' => 2, 'ruta' => self::RUTA_WEB.'/exportExcel',         'handler' => 'exportExcel',   'nivel' => 3],
             ['metodo' => 1, 'ruta' => self::RUTA_WEB.'/view/@id',            'handler' => 'View',          'nivel' => 1],
@@ -742,7 +748,7 @@ class vehiculosListadoTesting extends ControllerBase {
             'el permiso principal no apunta al controlador '.self::CONTROLADOR);
         $this->addCase($results, 'instalador_permiso_nivel_4', str_contains($instalador, "'idLevelLimit'   => '4'"),
             'el permiso principal no ofrece los 4 niveles (ver/editar/crear/borrar)');
-        $this->addCase($results, 'instalador_controlador_registrado', str_contains($instalador, "'\"".self::CONTROLADOR."\"'"),
+        $this->addCase($results, 'instalador_controlador_registrado', (bool)preg_match("/\\\$RutaController\\s*\\.?=\\s*'[,]?".preg_quote(self::CONTROLADOR, '/')."'/", $instalador),
             'RutaController() del instalador no lista '.self::CONTROLADOR.' (no se desinstalaria)');
 
         /************************************/
@@ -778,7 +784,7 @@ class vehiculosListadoTesting extends ControllerBase {
         $this->addCase($results, 'export_sin_filtro', !str_contains($exp, 'armarFiltro') && !str_contains($exp, '$_POST') && !str_contains($exp, '$_GET'),
             'la pagina -Exportar no filtra: exportExcel no debe leer parametros');
         $pos = [];
-        foreach (['REQUEST_METHOD', '->auditReject(', '->acquire(', '429', '$Export->commit()', '$this->getDataExport(', '$Export->release()', '->download('] as $marca) {
+        foreach (['REQUEST_METHOD', '->auditReject(', '->acquire(', '429', '$Export->commit()', '$this->getDataExport(', '$Export->release()', '->downloadExcel('] as $marca) {
             $pos[] = strpos($exp, $marca);
         }
         $ordenado = !in_array(false, $pos, true);
@@ -796,18 +802,18 @@ class vehiculosListadoTesting extends ControllerBase {
             'exportExcel debe aplicar el limite de frecuencia/concurrencia y responder 429');
         $this->addCase($results, 'export_auditoria_Q11', str_contains($exp, "'audit'     => ['controller' => \$this->controllerName, 'userId' => \$userId]"),
             'exportExcel debe pedir la auditoria al descargar');
-        $this->addCase($results, 'export_truncado', str_contains($exp, 'count($data) > $maxRows') && str_contains($exp, 'FunctionsExportExcel::maxRows()')
+        $this->addCase($results, 'export_truncado', str_contains($exp, 'count($data) > $maxRows') && str_contains($exp, 'FunctionsExportData::maxRows()')
             && str_contains($exp, "'truncated' => \$truncated,") && str_contains($consulta, 'Base_GetListChunked($query, $maxRows)'),
             'debe avisar el truncado al superar el tope N_MaxExportRows y leer por bloques con Base_GetListChunked()');
         $this->addCase($results, 'export_hoja_filtros', str_contains($exp, "'filters'   => []") && str_contains($exp, "'user'      => (string) (\$userData['UserName']"),
             'la hoja Filtros debe llevar el usuario (sin filtros)');
-        $this->addCase($results, 'export_nombre_fijo', str_contains($exp, "->download('Vehiculos'") && !preg_match('/download\(\s*\$_(POST|GET|REQUEST)/', $exp),
+        $this->addCase($results, 'export_nombre_fijo', str_contains($exp, "->downloadExcel('Vehiculos'") && !preg_match('/downloadExcel\(\s*\$_(POST|GET|REQUEST)/', $exp),
             'el nombre del archivo lo fija el servidor');
         $this->addCase($results, 'export_sin_formatear_en_php', !str_contains($exp, 'number_format') && !str_contains($exp, 'htmlspecialchars') && !str_contains($exp, 'fechaEstandar') && !str_contains($exp, 'cantidadesDecimalesJustos'),
             'las filas deben ser valores crudos');
         $this->addCase($results, 'export_sin_imagen', !str_contains($exp, 'Direccion_img') && !str_contains($exp, 'EstadoColor'),
             'la exportacion no debe incluir la imagen ni el color del estado');
-        $this->addCase($results, 'export_sin_legado', !preg_match('/PhpSpreadsheet|PHPExcel|fputcsv|ZipArchive|Content-Disposition/', $src) && str_contains($src, 'new FunctionsExportExcel()'),
+        $this->addCase($results, 'export_sin_legado', !preg_match('/PhpSpreadsheet|PHPExcel|fputcsv|ZipArchive|Content-Disposition/', $src) && str_contains($src, 'new FunctionsExportData()'),
             'el controlador usa el helper; no debe usar librerias ni cabeceras de descarga');
 
         /*=========== Columnas = columnas de la vista ===========*/

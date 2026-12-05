@@ -149,8 +149,8 @@ class productosListadoTesting extends ControllerBase {
         } catch (Throwable $e) {
             return [];
         }
-        preg_match_all('/"([^"]+)"/', $cadena, $matches);
-        return $matches[1] ?? [];
+        // RutaController() devuelve los controladores separados por coma
+        return array_values(array_filter(array_map('trim', explode(',', $cadena)), 'strlen'));
     }
 
     /*******************************************************************/
@@ -520,11 +520,15 @@ class productosListadoTesting extends ControllerBase {
         /*====================================*/
         $this->addCase($results, 'delete_verbo', str_contains($codigo, "REQUEST_METHOD'] !== 'DELETE'"),
             'Delete() no valida el verbo HTTP DELETE');
+        // Cuerpo de Delete(): desde su firma hasta la de delFiles()
+        preg_match('/public function Delete\(.*?(?=public function delFiles\()/s', $codigo, $mDelete);
+        $delete = $mDelete[0] ?? '';
         $this->addCase($results, 'delete_transaccion',
-            str_contains($codigo, 'Base_transactionBegin()')
-            && str_contains($codigo, 'Base_transactionCommit()')
-            && str_contains($codigo, 'failOperation('),
-            'Delete() debe abrir transaccion y revertir con failOperation');
+            substr_count($delete, 'Base_transactionBegin()') === 1
+            && substr_count($delete, 'Base_transactionCommit()') === 1
+            && substr_count($delete, 'Base_transactionRollback()') === 3
+            && substr_count($delete, "Response::error('Error al operar con la Base de Datos', 500,") === 3,
+            'Delete() debe abrir transaccion y revertirla con Base_transactionRollback() y Response::error() 500 ante el fallo del borrado principal, de dependientes y de la confirmacion');
         $this->addCase($results, 'delete_cascada_documentos',
             str_contains($codigo, 'productos_listado_documentos'),
             'Delete() no elimina los documentos relacionados');

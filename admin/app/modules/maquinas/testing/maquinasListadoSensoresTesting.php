@@ -168,10 +168,12 @@ class maquinasListadoSensoresTesting extends ControllerBase {
             'la persistencia no abre transaccion');
         $this->addCase($results, 'transaccion_commit', substr_count($codigo, 'Base_transactionCommit()') >= 1,
             'la persistencia no confirma la transaccion');
-        $this->addCase($results, 'transaccion_revertir', substr_count($codigo, 'failOperation(') >= 1,
-            'la persistencia no revierte con failOperation()');
-        $this->addCase($results, 'transaccion_rollback_directo', substr_count($codigo, 'Base_transactionRollback()') === 0,
-            'no debe llamar Base_transactionRollback() directo');
+        $this->addCase($results, 'transaccion_revertir', substr_count($codigo, 'Base_transactionRollback()') === 2
+            && substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500, \$Response['error'] ?? '')") === 1
+            && substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500, \$ResponseCommit['error'] ?? '')") === 1,
+            'la persistencia no revierte con Base_transactionRollback() y responde 500 con Response::error() ante el fallo de escritura y de confirmacion');
+        $this->addCase($results, 'transaccion_rollback_directo', substr_count($codigo, 'Base_transactionRollback()') === 2,
+            'la persistencia debe llamar Base_transactionRollback() de forma explicita ante cada fallo (2 llamadas)');
         $posCommit = strpos($codigo, 'Base_transactionCommit()');
         $this->addCase($results, 'commit_antes_exito',
             $posCommit !== false && strpos($codigo, 'return $Response;', $posCommit) !== false,
@@ -227,7 +229,7 @@ class maquinasListadoSensoresTesting extends ControllerBase {
         $this->addCase($results, 'rn_subgrupo_de_grupo', str_contains($codigo, 'no corresponde al grupo'),
             'buildSensor() no valida que el subgrupo pertenezca al grupo (RN-002)');
         $this->addCase($results, 'datacheck_numericos',
-            str_contains($codigo, "'ValidarNumero'             => 'idGrupo,idSubGrupo,idUniMed,idEstado'"),
+            str_contains($codigo, "'ValidarNumero'              => 'idMaquina,idGrupo,idSubGrupo,idUniMed,idEstado'"),
             'dataCheck() no valida los identificadores de catalogo como enteros');
 
         return $results;

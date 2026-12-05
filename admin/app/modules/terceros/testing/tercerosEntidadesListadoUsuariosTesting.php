@@ -93,6 +93,16 @@ class tercerosEntidadesListadoUsuariosTesting extends ControllerBase {
     }
 
     /*******************************************************************/
+    // El instalador lista el controlador en RutaController() (cadena CSV)
+    /*******************************************************************/
+    private function instaladorListaControlador(string $instalador, string $controlador): bool{
+        if (!preg_match('/function\s+RutaController\s*\(\)\s*\{(.*?)return\s+\$RutaController/s', $instalador, $m)) {
+            return false;
+        }
+        return preg_match('/[\'"],?'.preg_quote($controlador, '/').'[\'"]/', $m[1]) === 1;
+    }
+
+    /*******************************************************************/
     // Fuente del controlador completo
     /*******************************************************************/
     private function fuenteControlador(): string{
@@ -431,13 +441,13 @@ class tercerosEntidadesListadoUsuariosTesting extends ControllerBase {
             'UpdateList() consulta la clave de los usuarios');
         $this->addCase($results, 'lista_orden', str_contains($lista, 'terceros_entidades_listado_usuarios.email ASC'),
             'UpdateList() no ordena por email');
-        $this->addCase($results, 'lista_limite', str_contains($lista, "'limit'   => \$page['limit']") && str_contains($lista, '$this->getPageParams()') && str_contains($lista, '$this->sliceMore(') && !str_contains($lista, 'N_MaxItems'),
+        $this->addCase($results, 'lista_limite', str_contains($lista, "'limit'   => \$page['limit']") && str_contains($lista, '$this->getPageParams()') && str_contains($lista, '$this->sliceMore(') && !preg_match('/ConfigAPP::APP\[[^\]]*N_MaxItems/', $lista),
             'UpdateList() debe acotar las filas por bloques con getPageParams()/sliceMore() (carga incremental, ADR-0022)');
         $this->addCase($results, 'lista_menu_sesion', str_contains($lista, "\$f3->get('SESSION.arrMenu')"),
             'UpdateList() no lee el menu de la sesion para los permisos de maquinas');
         $this->addCase($results, 'lista_contador_maquinas',
-            str_contains($lista, "'Clientes - Opciones Extras' => 'Count_Maquinas'") && str_contains($lista, "'Externalizacion Servicios'"),
-            'UpdateList() no cuenta el permiso Clientes - Opciones Extras de Externalizacion Servicios');
+            str_contains($lista, "'Clientes - Opciones Extras' => 'Count_Maquinas'") && str_contains($lista, "'Externalización Servicios'"),
+            'UpdateList() no cuenta el permiso Clientes - Opciones Extras de Externalización Servicios');
         $this->addCase($results, 'lista_entrega_datos',
             str_contains($lista, "'arrUsuarios'") && str_contains($lista, "'MainViewData'") && str_contains($lista, "'Fnc_DataDate'"),
             'UpdateList() no entrega arrUsuarios, MainViewData y Fnc_DataDate a la vista');
@@ -461,7 +471,7 @@ class tercerosEntidadesListadoUsuariosTesting extends ControllerBase {
             && str_contains($view, 'terceros_entidades_listado_maquinas.idMaq       = terceros_entidades_listado_usuarios_maq.idMaquina'),
             'View() no une los permisos de maquinas con las maquinas de la entidad');
         $this->addCase($results, 'view_notificaciones_con_permiso',
-            str_contains($view, "if(\$arrUserData[\"maquinasListadoNotificaciones\"]==2){")
+            str_contains($view, "if(\$arrUserData[\"maquinasListadoNotificaciones\"] === 2){")
             && str_contains($view, "'table'   => 'terceros_entidades_listado_usuarios_noti'"),
             'View() consulta las notificaciones sin comprobar maquinasListadoNotificaciones');
         $this->addCase($results, 'view_entrega_datos', str_contains($view, "'rowData'") && str_contains($view, "'MainViewData'"),
@@ -520,12 +530,13 @@ class tercerosEntidadesListadoUsuariosTesting extends ControllerBase {
             $cuerpo    = $this->cuerpoMetodo($metodo);
             $posBegin  = (int)strpos($cuerpo, 'Base_transactionBegin()');
             $posOp     = (int)strpos($cuerpo, $llamada);
-            $posFail   = (int)strpos($cuerpo, 'failOperation(');
+            $posFail   = (int)strpos($cuerpo, 'Base_transactionRollback()', $posOp);
             $posCommit = (int)strpos($cuerpo, 'Base_transactionCommit()');
             $posResp   = (int)strpos($cuerpo, 'Response::success(');
             $this->addCase($results, strtolower($metodo).'_transaccion_completa',
-                $posBegin > 0 && $posOp > 0 && $posFail > 0 && $posCommit > 0 && $posResp > 0,
-                $metodo.'() debe usar Begin, '.$llamada.', failOperation, Commit y Response::success');
+                $posBegin > 0 && $posOp > 0 && $posFail > 0 && $posCommit > 0 && $posResp > 0
+                && preg_match('/Base_transactionRollback\(\);\s*(?:\/\/[^\n]*\s*)*(?:if \(is_array\([^\n]*\) \{\s*(?:\/\/[^\n]*\s*)*Response::error\([^\n]*\);\s*\}\s*(?:\/\/[^\n]*\s*)*)?Response::error\(\'[^\']+\', 500, \$Response\[\'error\'\] \?\? \'\'\);/', $cuerpo) === 1,
+                $metodo.'() debe usar Begin, '.$llamada.', Base_transactionRollback + Response::error(500) si la operacion falla, Commit y Response::success');
             $this->addCase($results, strtolower($metodo).'_transaccion_orden',
                 $posBegin < $posOp && $posOp < $posFail && $posFail < $posCommit && $posCommit < $posResp,
                 $metodo.'() ejecuta la transaccion en un orden incorrecto');
@@ -685,7 +696,7 @@ class tercerosEntidadesListadoUsuariosTesting extends ControllerBase {
         // Instalador: el controlador forma parte del permiso raiz
         /*====================================*/
         $instalador = $this->codigoFuente($this->rutaModulo('../installer/'.self::INSTALADOR.'.php'));
-        $this->addCase($results, 'instalador_lista_controlador', str_contains($instalador, '"'.self::CONTROLADOR.'"'),
+        $this->addCase($results, 'instalador_lista_controlador', $this->instaladorListaControlador($instalador, self::CONTROLADOR),
             'RutaController() del instalador no incluye '.self::CONTROLADOR);
 
         /*====================================*/

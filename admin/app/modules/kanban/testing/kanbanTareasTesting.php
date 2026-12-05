@@ -471,10 +471,10 @@ class kanbanTareasTesting extends ControllerBase {
             str_contains($listAll, "'where'   => 'idTipoUsuario != ? AND idEstado = ?'") && str_contains($listAll, "'params'  => [1, 1]"),
             'listAll() debe ofrecer como participantes solo usuarios activos que no son administradores');
         $this->addCase($results, 'listall_opcion_tableros_independientes',
-            str_contains($listAll, '$arrUserData["KanbanTareasAdminTabIndepend"]==2') && str_contains($listAll, '$arrColores[\'data\']     = [];'),
+            str_contains($listAll, '$arrUserData["KanbanTareasAdminTabIndepend"] === 2') && str_contains($listAll, '$arrColores[\'data\']     = [];'),
             'listAll() no omite los catalogos de tableros cuando se administran por separado');
         $this->addCase($results, 'listall_opcion_trabajos',
-            str_contains($listAll, '$arrUserData["KanbanTareasUsoTareas"]==2') && str_contains($listAll, "'table'   => 'kanban_trabajos'")
+            str_contains($listAll, '$arrUserData["KanbanTareasUsoTareas"] === 2') && str_contains($listAll, "'table'   => 'kanban_trabajos'")
             && str_contains($listAll, "'where'   => 'idEstado = ?'"),
             'listAll() debe cargar los trabajos activos solo si se usan tareas especificas');
         $this->addCase($results, 'listall_agrupa_por_id', str_contains($listAll, "agruparPorClave (\$arrTareas['data'], 'ID' )"),
@@ -494,8 +494,8 @@ class kanbanTareasTesting extends ControllerBase {
             'UpdateTableList() no filtra por idPrioridad, Fecha e idEstadoCierre');
         $this->addCase($results, 'busqueda_campo_relativo', str_contains($tabla, "\$WhereData_string  = 'Titulo';"),
             'UpdateTableList() no filtra por Titulo');
-        $this->addCase($results, 'busqueda_valida_fechas', str_contains($tabla, 'searchValidateDates(') && str_contains($tabla, 'Response::error($RespDataBetween, 500)'),
-            'UpdateTableList() no valida las fechas con searchValidateDates() ni responde 500');
+        $this->addCase($results, 'busqueda_valida_fechas', str_contains($tabla, 'searchValidateDates(') && str_contains($tabla, 'Response::error($RespDataBetween, 400)'),
+            'UpdateTableList() no valida las fechas con searchValidateDates() ni responde 400');
         $this->addCase($results, 'busqueda_where_preparado', substr_count($tabla, '$this->searchWhere(') === 3 && substr_count($tabla, "'kanban_tareas', ") === 3,
             'UpdateTableList() no construye el WHERE con los tres tipos de searchWhere() sobre kanban_tareas');
         $this->addCase($results, 'busqueda_params', str_contains($tabla, "'params'  => \$whereParams") && str_contains($tabla, "'where'   => \$whereInt"),
@@ -588,11 +588,12 @@ class kanbanTareasTesting extends ControllerBase {
             'la validacion de participantes debe ocurrir antes de abrir la transaccion');
         $this->addCase($results, 'insert_transaccion_completa',
             substr_count($insert, 'Base_transactionBegin()') === 1 && substr_count($insert, 'Base_transactionCommit()') === 1
-            && substr_count($insert, 'Base_transactionRollback()') === 0,
-            'Insert() debe abrir una transaccion, confirmarla una vez y revertirla ante cada uno de los 4 fallos');
+            && substr_count($insert, 'Base_transactionRollback()') === 5,
+            'Insert() debe abrir una transaccion, confirmarla una vez y revertirla ante cada uno de los 5 puntos de fallo (tarea, subtareas, participantes, historial y confirmacion)');
         $this->addCase($results, 'insert_rollback_antes_de_error',
-            substr_count($insert, 'failOperation(') >= 4,
-            'cada fallo de Insert() debe pasar por failOperation');
+            substr_count($insert, 'Base_transactionRollback();') === substr_count($insert, "Response::error('Error al operar con la Base de Datos', 500,")
+            && substr_count($insert, "Response::error('Error al operar con la Base de Datos', 500,") === 5,
+            'cada fallo de Insert() debe revertir la transaccion y responder 500 con Response::error()');
         $this->addCase($results, 'insert_commit_antes_de_exito',
             strpos($insert, 'Base_transactionCommit()') < strpos($insert, 'Response::success('),
             'Insert() debe confirmar la transaccion antes de responder con exito');
@@ -642,14 +643,14 @@ class kanbanTareasTesting extends ControllerBase {
             && !str_contains($update, 'Fecha_Actual') && !str_contains($update, 'Hora_Actual'),
             'Update() debe registrar en el historial solo cuando hay cambios, con la fecha y hora del servidor');
         $this->addCase($results, 'update_transaccion_completa',
-            substr_count($update, 'Base_transactionBegin()') === 1 && substr_count($update, 'Base_transactionCommit()') === 1 && substr_count($update, 'Base_transactionRollback()') === 0
-            && substr_count($update, 'failOperation(') >= 2
+            substr_count($update, 'Base_transactionBegin()') === 1 && substr_count($update, 'Base_transactionCommit()') === 1 && substr_count($update, 'Base_transactionRollback()') === 5
             && strpos($update, 'Base_transactionBegin()') < strpos($update, '$this->Base_update(') && strpos($update, 'Base_transactionCommit()') < strpos($update, 'Response::success('),
-            'Update() debe abrir una transaccion antes de escribir, revertirla ante el fallo de la tarea o del historial y confirmarla antes de responder');
+            'Update() debe abrir una transaccion antes de escribir, revertirla ante cada uno de sus 5 puntos de fallo y confirmarla antes de responder');
         $this->addCase($results, 'update_historial_con_resultado', str_contains($update, "\$xInsert = \$this->Base_insert(") && str_contains($update, "if (\$xInsert['status'] === false)"),
             'Update() debe comprobar el resultado del historial (y revertir si falla)');
-        $this->addCase($results, 'update_respuesta', str_contains($update, "Response::success(\$Response['data'])") && str_contains($update, "failOperation("),
-            'Update() debe responder 200 con el resultado y 500 controlado ante un fallo');
+        $this->addCase($results, 'update_respuesta', str_contains($update, "Response::success(\$Response['data'])")
+            && substr_count($update, "Response::error('Error al operar con la Base de Datos', 500,") === 5,
+            'Update() debe responder 200 con el resultado y 500 controlado ante cada uno de sus 5 fallos de escritura');
 
         /*====================================*/
         // ChangeStatus: verbo, IDs cifrados, solo escribe si cambia el tablero
@@ -684,7 +685,7 @@ class kanbanTareasTesting extends ControllerBase {
             'ChangeStatus() debe actualizar solo idKanbanEstado delimitado por idKanban');
         $this->addCase($results, 'status_historial', str_contains($status, "'Descripcion' => 'Tarea Actualizada de tablero'") && str_contains($status, "'table'     => 'kanban_tareas_historial'"),
             'ChangeStatus() debe registrar el cambio de tablero en el historial');
-        $this->addCase($results, 'status_respuesta', substr_count($status, 'Response::success(') === 2 && substr_count($status, 'failOperation(') === 2,
+        $this->addCase($results, 'status_respuesta', substr_count($status, 'Response::success(') === 2 && substr_count($status, "Response::error('Error al operar con la Base de Datos', 500,") === 4,
             'ChangeStatus() debe responder 200 (sin cambios o tras actualizar) y 500 controlado ante un fallo de lectura o escritura');
 
         /*====================================*/
@@ -704,9 +705,9 @@ class kanbanTareasTesting extends ControllerBase {
         $this->addCase($results, 'delete_sin_archivos', substr_count($delete, "'files' => ''") === 3 && str_contains($delete, "'files'       => ''"),
             'Delete() no declara que la tarea y sus tablas relacionadas no manejan archivos');
         $this->addCase($results, 'delete_transaccion_completa',
-            substr_count($delete, 'Base_transactionBegin()') === 1 && substr_count($delete, 'Base_transactionCommit()') === 1 && substr_count($delete, 'Base_transactionRollback()') === 0
-            && substr_count($delete, 'failOperation(') >= 2,
-            'Delete() debe abrir una transaccion, confirmarla una vez y revertirla ante cada uno de los 2 fallos');
+            substr_count($delete, 'Base_transactionBegin()') === 1 && substr_count($delete, 'Base_transactionCommit()') === 1 && substr_count($delete, 'Base_transactionRollback()') === 3
+            && substr_count($delete, "Response::error('Error al operar con la Base de Datos', 500,") === 3,
+            'Delete() debe abrir una transaccion, confirmarla una vez y revertirla ante cada uno de los 3 puntos de fallo');
         $this->addCase($results, 'delete_commit_antes_de_exito', strpos($delete, 'Base_transactionCommit()') < strpos($delete, 'Response::success('),
             'Delete() debe confirmar la transaccion antes de responder con exito');
 
@@ -714,14 +715,14 @@ class kanbanTareasTesting extends ControllerBase {
         // Conjunto: las transacciones del controlador son solo las de Insert y Delete
         /*====================================*/
         $this->addCase($results, 'transacciones_insert_update_delete',
-            substr_count($codigo, 'Base_transactionBegin()') === 3 && substr_count($codigo, 'Base_transactionCommit()') === 3 && substr_count($codigo, 'Base_transactionRollback()') === 0,
-            'se esperaban 3 transacciones (Insert, Update y Delete) con 10 failOperation y 0 rollback inline');
+            substr_count($codigo, 'Base_transactionBegin()') === 4 && substr_count($codigo, 'Base_transactionCommit()') === 4 && substr_count($codigo, 'Base_transactionRollback()') === 18,
+            'se esperaban 4 transacciones (Insert, Update, ChangeStatus y Delete) con 18 rollback explicitos');
         $this->addCase($results, 'respuestas_exito', substr_count($codigo, 'Response::success(') === 5,
             'se esperaban 5 Response::success() (Insert, Update, ChangeStatus x2 y Delete)');
         $this->addCase($results, 'respuestas_405', substr_count($codigo, "Response::error('Error en el Request Method', 405)") === 4,
             'Insert, Update, ChangeStatus y Delete deben responder 405 ante un verbo incorrecto');
-        $this->addCase($results, 'respuestas_500', substr_count($codigo, 'failOperation(') === 10,
-            'se esperaban 10 puntos failOperation');
+        $this->addCase($results, 'respuestas_500', substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500,") === 17,
+            'se esperaban 17 respuestas 500 con Response::error() (Insert 5, Update 5, ChangeStatus 4 y Delete 3)');
         $this->addCase($results, 'sin_fecha_ni_hora_del_cliente', !str_contains($codigo, 'Fecha_Actual') && !str_contains($codigo, 'Hora_Actual'),
             'el controlador no debe leer Fecha_Actual ni Hora_Actual del cliente: la fecha y la hora las pone el servidor');
         $this->addCase($results, 'historial_sin_validar_en_cambios', substr_count($codigo, "'novalidate' => true") === 2,
@@ -811,7 +812,7 @@ class kanbanTareasTesting extends ControllerBase {
         $this->addCase($results, 'instalador_tareas_nivel_completo',
             (bool)preg_match("/'idLevelLimit'\s*=>\s*'4',[^\n]*\n\s*'RutaWeb'\s*=>\s*'".preg_quote(self::RUTA_WEB, '/')."'/", $instalador),
             'el permiso de tareas debe tener nivel limite 4 (ver/editar/crear/borrar)');
-        $this->addCase($results, 'instalador_desinstala_tareas', str_contains($instalador, '"kanbanTareas"'),
+        $this->addCase($results, 'instalador_desinstala_tareas', (bool)preg_match("/\\\$RutaController\\s*\\.?=\\s*'[,]?kanbanTareas'/", $instalador),
             'RutaController() no lista kanbanTareas y dejaria rutas huerfanas al desinstalar');
 
         /*====================================*/

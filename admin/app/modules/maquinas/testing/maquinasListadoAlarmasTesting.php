@@ -187,10 +187,12 @@ class maquinasListadoAlarmasTesting extends ControllerBase {
             'la persistencia no abre transaccion');
         $this->addCase($results, 'transaccion_commit', substr_count($codigo, 'Base_transactionCommit()') >= 1,
             'la persistencia no confirma la transaccion');
-        $this->addCase($results, 'transaccion_revertir', substr_count($codigo, 'failOperation(') >= 1,
-            'la persistencia no revierte con failOperation()');
-        $this->addCase($results, 'transaccion_rollback_directo', substr_count($codigo, 'Base_transactionRollback()') === 0,
-            'no debe llamar Base_transactionRollback() directo');
+        $this->addCase($results, 'transaccion_revertir', substr_count($codigo, 'Base_transactionRollback()') === 2
+            && substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500, \$Response['error'] ?? '')") === 1
+            && substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500, \$ResponseCommit['error'] ?? '')") === 1,
+            'la persistencia no revierte con Base_transactionRollback() y responde 500 con Response::error() ante el fallo de escritura y de confirmacion');
+        $this->addCase($results, 'transaccion_rollback_directo', substr_count($codigo, 'Base_transactionRollback()') === 2,
+            'la persistencia debe llamar Base_transactionRollback() de forma explicita ante cada fallo (2 llamadas)');
         $posCommit = strpos($codigo, 'Base_transactionCommit()');
         $this->addCase($results, 'commit_antes_exito',
             $posCommit !== false && strpos($codigo, 'return $Response;', $posCommit) !== false,
@@ -361,8 +363,9 @@ class maquinasListadoAlarmasTesting extends ControllerBase {
 
             $Persist = $this->invocarPrivado('dataCheckPersist', []);
             $this->addCase($results, 'datacheck_persist_sin_texto',
-                ($Persist['ValidarLargoMinimo'] ?? '') === '' && ($Persist['ValidarNumero'] ?? '') === '',
-                'dataCheckPersist() no deja vacias las validaciones de texto (persistencia del JSON)');
+                ($Persist['ValidarLargoMinimo'] ?? '') === '' && ($Persist['ValidarNumero'] ?? '') === 'idMaquina'
+                && ($Persist['ValidarEntero'] ?? '') === 'idMaquina',
+                'dataCheckPersist() no deja vacias las validaciones de texto ni valida solo idMaquina como entero (persistencia del JSON)');
         } catch (Throwable $e) {
             $this->addCase($results, 'datacheck_post', false, 'no se pudo ejecutar el chequeo ('.$e->getMessage().')');
         }

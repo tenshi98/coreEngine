@@ -1095,6 +1095,8 @@ class archivosTesting extends ControllerBase {
         };
 
         try {
+            // El manejador de errores de F3 termina el proceso ante un warning: se convierte en excepcion para que el caso lo registre
+            set_error_handler(function ($no, $str, $file, $line) { throw new ErrorException($str, 0, $no, $file, $line); });
             $Controller->listAll($f3SinNivel);
             $this->addCase($results, 'listall_deniega_sin_nivel',
                 isset($f3SinNivel->errores[0][0]) && $f3SinNivel->errores[0][0] === 403,
@@ -1102,6 +1104,8 @@ class archivosTesting extends ControllerBase {
         } catch (Throwable $e) {
             $this->addCase($results, 'listall_deniega_sin_nivel', false,
                 'listAll() lanzo '.$e->getMessage().' antes de denegar');
+        } finally {
+            restore_error_handler();
         }
 
         /*====================================*/
@@ -1122,6 +1126,8 @@ class archivosTesting extends ControllerBase {
         };
 
         try {
+            // El manejador de errores de F3 termina el proceso ante un warning: se convierte en excepcion para que el caso lo registre
+            set_error_handler(function ($no, $str, $file, $line) { throw new ErrorException($str, 0, $no, $file, $line); });
             $Controller->listAll($f3ConNivel);
             $this->addCase($results, 'listall_pasa_gate_con_nivel',
                 !isset($f3ConNivel->errores[0][0]) || $f3ConNivel->errores[0][0] !== 403,
@@ -1133,6 +1139,8 @@ class archivosTesting extends ControllerBase {
             $this->addCase($results, 'listall_pasa_gate_con_nivel', $pasoGate,
                 $pasoGate ? 'gate OK (render fallado por plantillas fuera del arnes: '.$msg.')'
                           : 'listAll() denegó con nivel suficiente ('.$msg.')');
+        } finally {
+            restore_error_handler();
         }
 
         /************************************/

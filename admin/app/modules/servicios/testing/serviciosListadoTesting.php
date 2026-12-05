@@ -155,8 +155,8 @@ class serviciosListadoTesting extends ControllerBase {
         } catch (Throwable $e) {
             return [];
         }
-        preg_match_all('/"([^"]+)"/', $cadena, $matches);
-        return $matches[1] ?? [];
+        // RutaController() devuelve los controladores separados por coma
+        return array_values(array_filter(array_map('trim', explode(',', $cadena)), 'strlen'));
     }
 
     /*******************************************************************/
@@ -529,7 +529,7 @@ class serviciosListadoTesting extends ControllerBase {
         /*====================================*/
         $cuerpo = $this->cuerpoMetodo('View');
         $this->addCase($results, 'view_documentos_condicionados',
-            str_contains($cuerpo, '$arrUserData["serviciosListadoVerDocumentos"]==2')
+            str_contains($cuerpo, '$arrUserData["serviciosListadoVerDocumentos"] === 2')
             && str_contains($cuerpo, "\$arrDocumentos['data']   = [];"),
             'View() no condiciona la carga de documentos a serviciosListadoVerDocumentos');
         $this->addCase($results, 'view_consulta_documentos',
@@ -615,8 +615,9 @@ class serviciosListadoTesting extends ControllerBase {
         $this->addCase($results, 'insert_base_insert', str_contains($cuerpo, '$this->Base_insert('),
             'Insert() no delega en Base_insert()');
         $this->addCase($results, 'insert_fallo_controlado',
-            str_contains($cuerpo, "\$Response['status'] === false") && str_contains($cuerpo, '$this->failOperation($Response)'),
-            'Insert() no responde a una escritura rechazada con failOperation()');
+            str_contains($cuerpo, "\$Response['status'] === false") && substr_count($cuerpo, 'Base_transactionRollback()') === 2
+            && substr_count($cuerpo, "Response::error('Error al operar con la Base de Datos', 500,") === 2,
+            'Insert() no revierte la transaccion y responde 500 con Response::error() ante una escritura rechazada (esperados 2 rollback con 500)');
         $this->addCase($results, 'insert_id_cifrado',
             str_contains($cuerpo, "encryptDecrypt('encrypt', \$Response['data'])")
             && str_contains($cuerpo, "isValidDecrypted(\$DataID, 'text')")
@@ -644,8 +645,10 @@ class serviciosListadoTesting extends ControllerBase {
             'Update() no declara la unicidad de Nombre y Codigo');
         $this->addCase($results, 'update_base_update', str_contains($cuerpo, '$this->Base_update('),
             'Update() no delega en Base_update()');
-        $this->addCase($results, 'update_fallo_controlado', str_contains($cuerpo, '$this->failOperation($Response)'),
-            'Update() no responde a una escritura rechazada con failOperation()');
+        $this->addCase($results, 'update_fallo_controlado',
+            substr_count($cuerpo, 'Base_transactionRollback()') === 2
+            && substr_count($cuerpo, "Response::error('Error al operar con la Base de Datos', 500,") === 2,
+            'Update() no revierte la transaccion y responde 500 con Response::error() ante una escritura rechazada (esperados 2 rollback con 500)');
         $this->addCase($results, 'update_imagen_identificador', str_contains($cuerpo, "'Identificador' => 'Direccion_img'"),
             'Update() no gestiona la imagen en la columna Direccion_img');
         $this->addCase($results, 'update_imagen_validacion',
@@ -673,8 +676,9 @@ class serviciosListadoTesting extends ControllerBase {
             strpos($cuerpo, 'Base_transactionBegin()') < strpos($cuerpo, '$this->Base_delete(')
             && strpos($cuerpo, '$this->Base_delete(') < strpos($cuerpo, 'Base_transactionCommit()'),
             'Delete() no abre la transaccion antes de borrar ni confirma al final');
-        $this->addCase($results, 'delete_reversion', substr_count($cuerpo, '$this->failOperation(') === 2,
-            'Delete() debe revertir con failOperation() tanto el borrado principal como el de dependientes');
+        $this->addCase($results, 'delete_reversion', substr_count($cuerpo, 'Base_transactionRollback()') === 3
+            && substr_count($cuerpo, "Response::error('Error al operar con la Base de Datos', 500,") === 3,
+            'Delete() debe revertir con Base_transactionRollback() y responder 500 ante el fallo del borrado principal, de dependientes y de la confirmacion (3 rollback)');
         $this->addCase($results, 'delete_principal',
             str_contains($cuerpo, "'files'       => 'Direccion_img'")
             && str_contains($cuerpo, "'table'       => 'servicios_listado'")
@@ -709,10 +713,13 @@ class serviciosListadoTesting extends ControllerBase {
             'delFiles() no apunta a Direccion_img de servicios_listado por idServicio');
         $this->addCase($results, 'delfiles_base_delfiles', str_contains($cuerpo, '$this->Base_delFiles('),
             'delFiles() no delega en Base_delFiles()');
-        $this->addCase($results, 'delfiles_fallo_controlado', str_contains($cuerpo, '$this->failOperation($Response)'),
-            'delFiles() no responde a un rechazo con failOperation()');
-        $this->addCase($results, 'delfiles_sin_transaccion', !str_contains($cuerpo, 'Base_transactionBegin()'),
-            'delFiles() opera sobre una sola tabla y no abre transaccion');
+        $this->addCase($results, 'delfiles_fallo_controlado',
+            substr_count($cuerpo, 'Base_transactionRollback()') === 2
+            && substr_count($cuerpo, "Response::error('Error al operar con la Base de Datos', 500,") === 2,
+            'delFiles() no revierte la transaccion y responde 500 con Response::error() ante un rechazo (esperados 2 rollback con 500)');
+        $this->addCase($results, 'delfiles_con_transaccion',
+            substr_count($cuerpo, 'Base_transactionBegin()') === 1 && substr_count($cuerpo, 'Base_transactionCommit()') === 1,
+            'delFiles() debe abrir y confirmar una transaccion (1 begin, 1 commit)');
 
         /*====================================*/
         // IDs descifrados antes de consultar
@@ -795,7 +802,7 @@ class serviciosListadoTesting extends ControllerBase {
         $esperadas = [
             'GET '.self::RUTA_WEB_LISTADO            => ['listAll',       1],
             'POST '.self::RUTA_WEB_SEARCH            => ['UpdateList',    1],
-            'GET '.self::RUTA_WEB.'/updateList'      => ['UpdateList',    2],
+            'GET '.self::RUTA_WEB.'/updateList'      => ['UpdateList',    1],
             'GET '.self::RUTA_WEB.'/view/@id'        => ['View',          1],
             'GET '.self::RUTA_WEB.'/resumen/@id'     => ['Resumen',       2],
             'GET '.self::RUTA_WEB.'/resumenUpdate/@id' => ['ResumenUpdate', 2],
@@ -1632,7 +1639,8 @@ class serviciosListadoTesting extends ControllerBase {
         /*====================================*/
         // Escape y cifrado antes de pintar
         /*====================================*/
-        $vistaListado = $this->fuenteVista('UpdateList');
+        // La tabla delega las filas (escape y cifrado) en el parcial UpdateListRows
+        $vistaListado = $this->fuenteVista('UpdateList')."\n".$this->fuenteVista('UpdateListRows');
         $this->addCase($results, 'tabla_escape', str_contains($vistaListado, 'addslashes('),
             'UpdateList no escapa el nombre antes de pasarlo al JS de borrado');
         $this->addCase($results, 'tabla_id_cifrado',

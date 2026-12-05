@@ -201,8 +201,8 @@ class maquinasSensoresSubgruposTesting extends ControllerBase {
                 $op.'(): se esperaban 3 Base_transactionBegin()');
             $this->addCase($results, 'transaccion_'.$op.'_commit', substr_count($codigo, 'Base_transactionCommit()') === 3,
                 $op.'(): se esperaban 3 Base_transactionCommit()');
-            $this->addCase($results, 'transaccion_'.$op.'_revertir', substr_count($codigo, 'failOperation(') === 3,
-                $op.'(): se esperaban 3 failOperation()');
+            $this->addCase($results, 'transaccion_'.$op.'_revertir', substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500,") === 6 && substr_count($codigo, 'Base_transactionRollback()') === 6,
+                $op.'(): se esperaban 6 Response::error() 500 con 6 Base_transactionRollback() (2 por Insert, Update y Delete)');
         }
 
         $this->addCase($results, 'insert_datacheck', str_contains($codigo, '$this->dataCheck($_POST)'),
@@ -294,7 +294,7 @@ class maquinasSensoresSubgruposTesting extends ControllerBase {
         $this->addCase($results, 'tabla_sin_acciones_nivel1',
             !str_contains($this->renderizarVista($rutaTabla, $this->datosSinteticos(1), $BASE, $f3), 'listTableDataDel('),
             'con nivel 1 la tabla ofrece borrar');
-        $this->addCase($results, 'tabla_escape_entidad', str_contains($tabla, 'addslashes('),
+        $this->addCase($results, 'tabla_escape_entidad', str_contains($this->codigoFuente($rutaTabla), 'addslashes('),
             'UpdateList.php no escapa la etiqueta de la entidad');
 
         return $results;

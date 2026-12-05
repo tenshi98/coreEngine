@@ -184,6 +184,8 @@ class vehiculosListadoObservacionesTesting extends ControllerBase {
         $dirVistas = dirname($rutaVista).'/';
         $codigo    = (string)file_get_contents($rutaVista);
         $codigo    = preg_replace("/require_once\(\s*'([^']+)'\s*\)/", "include(\$dirVistas.'$1')", $codigo);
+        // Las vistas de tabla cargan su parcial de filas con require(__DIR__...): dentro de eval() __DIR__ seria el de la suite
+        $codigo    = str_replace('__DIR__', var_export(rtrim($dirVistas, '/'), true), $codigo);
 
         $cwd = getcwd();
         @chdir($this->rutaModulo('../../../../public'));
@@ -266,6 +268,7 @@ class vehiculosListadoObservacionesTesting extends ControllerBase {
                 'UserType'             => 2,
             ],
             'UserAccess'      => ['LevelAccess' => $nivel, 'RouteAccess' => self::RUTA_WEB],
+            'moreId'          => 'idCifradoPrueba',
             'Fnc_FormInputs'    => new UIFormInputs(),
             'Fnc_Codification'  => new FunctionsSecurityCodification(),
             'Fnc_DataDate'      => new FunctionsDataDate(),
@@ -368,7 +371,7 @@ class vehiculosListadoObservacionesTesting extends ControllerBase {
         /*====================================*/
         $arrVistas = glob($this->rutaModulo('../views/'.self::VISTA_BASE.'-*.php')) ?: [];
         $this->addCase($results, 'vistas_esperadas', count($arrVistas) === 5,
-            'se encontraron '.count($arrVistas).' vistas '.self::VISTA_BASE.'-* (esperadas 5, incluye -UpdateListRows)');
+            'se encontraron '.count($arrVistas).' vistas '.self::VISTA_BASE.'-* (esperadas 5, incluye -Resumen-Observaciones-UpdateListRows)');
 
         /************************************/
         // Retorno los datos
@@ -439,8 +442,8 @@ class vehiculosListadoObservacionesTesting extends ControllerBase {
         $this->addCase($results, 'lista_orden', str_contains($lista, "'order'   => 'vehiculos_listado_observaciones.idObservaciones ASC'"),
             'UpdateList() no ordena las observaciones cronologicamente');
         $this->addCase($results, 'lista_limite', substr_count($lista, "'limit'   => \$page['limit']") === 1 && str_contains($lista, '$this->getPageParams()')
-            && str_contains($lista, '$this->sliceMore(') && str_contains($lista, "header('X-Has-More: ") && str_contains($lista, "'-UpdateListRows.php'"),
-            'UpdateList() debe limitar las filas con la carga incremental (limit $page, getPageParams, sliceMore, X-Has-More y -UpdateListRows)');
+            && str_contains($lista, '$this->sliceMore(') && str_contains($lista, "header('X-Has-More: ") && str_contains($lista, "'-Resumen-Observaciones-UpdateListRows.php'"),
+            'UpdateList() debe limitar las filas con la carga incremental (limit $page, getPageParams, sliceMore, X-Has-More y -Resumen-Observaciones-UpdateListRows)');
 
         $view = $this->cuerpoMetodo('View');
         $this->addCase($results, 'view_filtra_por_observacion', str_contains($view, 'vehiculos_listado_observaciones.idObservaciones = ?'),
@@ -506,8 +509,8 @@ class vehiculosListadoObservacionesTesting extends ControllerBase {
         $this->addCase($results, 'insert_requeridos', str_contains($insert, "'required'  => 'idUsuario,idVehiculo,Observacion,FechaCreacion'"),
             'Insert() no exige idUsuario,idVehiculo,Observacion,FechaCreacion');
         $this->addCase($results, 'insert_orden_transaccion',
-            $this->enOrden($insert, ['Base_transactionBegin()', 'Base_insert(', 'failOperation(', 'Base_transactionCommit()', 'Response::success(']),
-            'Insert() debe seguir el orden Begin -> Base_insert -> failOperation -> Commit -> Response::success');
+            $this->enOrden($insert, ['Base_transactionBegin()', 'Base_insert(', 'Base_transactionRollback()', 'Base_transactionCommit()', 'Response::success(']),
+            'Insert() debe seguir el orden Begin -> Base_insert -> Rollback -> Commit -> Response::success');
 
         /*====================================*/
         // Update: verbo, editor y fecha de edicion fijados por el servidor, conserva autor
@@ -534,8 +537,8 @@ class vehiculosListadoObservacionesTesting extends ControllerBase {
             !array_intersect($camposUpdate, ['idUsuario', 'FechaCreacion', 'idVehiculo']),
             'Update() permite cambiar el autor, la fecha de creacion o el vehiculo de la observacion');
         $this->addCase($results, 'update_orden_transaccion',
-            $this->enOrden($update, ['Base_transactionBegin()', 'Base_update(', 'failOperation(', 'Base_transactionCommit()', 'Response::success(']),
-            'Update() debe seguir el orden Begin -> Base_update -> failOperation -> Commit -> Response::success');
+            $this->enOrden($update, ['Base_transactionBegin()', 'Base_update(', 'Base_transactionRollback()', 'Base_transactionCommit()', 'Response::success(']),
+            'Update() debe seguir el orden Begin -> Base_update -> Rollback -> Commit -> Response::success');
 
         /*====================================*/
         // Delete: verbo DELETE, transaccion y sin archivos
@@ -550,8 +553,8 @@ class vehiculosListadoObservacionesTesting extends ControllerBase {
         $this->addCase($results, 'delete_sin_archivos', str_contains($delete, "'files'       => ''"),
             'Delete() declara archivos a borrar y las observaciones no tienen archivos');
         $this->addCase($results, 'delete_orden_transaccion',
-            $this->enOrden($delete, ["REQUEST_METHOD'] !== 'DELETE'", 'Base_transactionBegin()', 'Base_delete(', 'failOperation(', 'Base_transactionCommit()', 'Response::success(']),
-            'Delete() debe seguir el orden verbo -> Begin -> Base_delete -> failOperation -> Commit -> Response::success');
+            $this->enOrden($delete, ["REQUEST_METHOD'] !== 'DELETE'", 'Base_transactionBegin()', 'Base_delete(', 'Base_transactionRollback()', 'Base_transactionCommit()', 'Response::success(']),
+            'Delete() debe seguir el orden verbo -> Begin -> Base_delete -> Rollback -> Commit -> Response::success');
 
         /*====================================*/
         // Ninguna escritura arma SQL a mano

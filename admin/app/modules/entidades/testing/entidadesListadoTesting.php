@@ -102,6 +102,16 @@ class entidadesListadoTesting extends ControllerBase {
     }
 
     /*******************************************************************/
+    // El instalador lista el controlador en RutaController() (cadena CSV)
+    /*******************************************************************/
+    private function instaladorListaControlador(string $instalador, string $controlador): bool{
+        if (!preg_match('/function\s+RutaController\s*\(\)\s*\{(.*?)return\s+\$RutaController/s', $instalador, $m)) {
+            return false;
+        }
+        return preg_match('/[\'"],?'.preg_quote($controlador, '/').'[\'"]/', $m[1]) === 1;
+    }
+
+    /*******************************************************************/
     // Fuente del controlador bajo prueba
     /*******************************************************************/
     private function fuenteControlador(): string{
@@ -448,7 +458,7 @@ class entidadesListadoTesting extends ControllerBase {
         $this->addCase($results, 'listado_catalogos', count($faltan) === 0,
             'listAll() no carga los catalogos: '.implode(', ', $faltan));
         $this->addCase($results, 'listado_catalogos_estado_exito',
-            str_contains($codigo, '$arrList[\'status\'] && $arrEstado[\'status\'] && $arrSector[\'status\'] && $arrSexo[\'status\'] && $arrTipo[\'status\'] && $arrTipoEntidad[\'status\'] && $arrCiudad[\'status\'] && $arrComuna[\'status\']'),
+            str_contains($codigo, '$arrList[\'status\'] === true && $arrEstado[\'status\'] === true && $arrSector[\'status\'] === true && $arrSexo[\'status\'] === true && $arrTipo[\'status\'] === true && $arrTipoEntidad[\'status\'] === true && $arrCiudad[\'status\'] === true && $arrComuna[\'status\'] === true'),
             'listAll() no exige que todas las consultas hayan respondido antes de pintar');
         $this->addCase($results, 'consultas_limite', substr_count($codigo, 'ConfigAPP::APP["N_MaxItems"]') === 19,
             'se esperaban 19 consultas de lista acotadas por N_MaxItems (listAll/UpdateList usan getPageParams())');
@@ -591,8 +601,9 @@ class entidadesListadoTesting extends ControllerBase {
         $this->addCase($results, 'delete_transaccion',
             substr_count($cuerpoDelete, 'Base_transactionBegin()') === 1
             && substr_count($cuerpoDelete, 'Base_transactionCommit()') === 1
-            && substr_count($cuerpoDelete, 'Base_transactionRollback()') === 2,
-            'Delete() abre una transaccion, la confirma y revierte en sus dos catch ante fallo');
+            && substr_count($cuerpoDelete, 'Base_transactionRollback()') === 3
+            && preg_match_all('/\[\'status\'\] === false\) \{\s*(?:\/\/[^\n]*\s*)*\$this->Base_transactionRollback\(\);/', $cuerpoDelete) === 3,
+            'Delete() abre una transaccion, la confirma y la revierte (Base_transactionRollback + Response::error) si falla el borrado principal, el de las tablas relacionadas o el commit');
         $this->addCase($results, 'delete_cascada',
             str_contains($codigo, "'table' => 'entidades_listado_cargas'")
             && str_contains($codigo, "'table' => 'entidades_listado_contactos'")
@@ -661,7 +672,7 @@ class entidadesListadoTesting extends ControllerBase {
         $esperadas = [
             'listado'        => ['1 '.self::RUTA_WEB.'/listAll',          'entidadesListado->listAll',       1],
             'busqueda'       => ['2 '.self::RUTA_WEB.'/search',           'entidadesListado->UpdateList',    1],
-            'refrescar'      => ['1 '.self::RUTA_WEB.'/updateList',       'entidadesListado->UpdateList',    2],
+            'refrescar'      => ['1 '.self::RUTA_WEB.'/updateList',       'entidadesListado->UpdateList',    1],
             'exportar'       => ['1 '.self::RUTA_WEB.'/exportar',         'entidadesListado->export',        3],
             'exportar_excel' => ['2 '.self::RUTA_WEB.'/exportExcel',      'entidadesListado->exportExcel',   3],
             'ver'            => ['1 '.self::RUTA_WEB.'/view/@id',         'entidadesListado->View',          1],
@@ -715,7 +726,7 @@ class entidadesListadoTesting extends ControllerBase {
             str_contains($instalador, "'RutaWeb'        => '".self::RUTA_WEB."'")
             && str_contains($instalador, "'RutaController' => 'entidadesListado'"),
             'el instalador no declara el permiso con su ruta y controlador');
-        $this->addCase($results, 'instalador_desinstala_controlador', str_contains($instalador, "\$RutaController .= ',\"entidadesListado\"'"),
+        $this->addCase($results, 'instalador_desinstala_controlador', $this->instaladorListaControlador($instalador, 'entidadesListado'),
             'RutaController() no lista entidadesListado y dejaria rutas huerfanas al desinstalar');
 
         /************************************/
@@ -750,7 +761,7 @@ class entidadesListadoTesting extends ControllerBase {
         $this->addCase($results, 'export_sin_filtro', !str_contains($exp, 'armarFiltro') && !str_contains($exp, '$_POST') && !str_contains($exp, '$_GET'),
             'la pagina -Exportar no filtra: exportExcel no debe leer parametros');
         $pos = [];
-        foreach (['REQUEST_METHOD', '->auditReject(', '->acquire(', '429', '$Export->commit()', '$this->getDataExport(', '$Export->release()', '->download('] as $marca) {
+        foreach (['REQUEST_METHOD', '->auditReject(', '->acquire(', '429', '$Export->commit()', '$this->getDataExport(', '$Export->release()', '->downloadExcel('] as $marca) {
             $pos[] = strpos($exp, $marca);
         }
         $ordenado = !in_array(false, $pos, true);
@@ -768,17 +779,17 @@ class entidadesListadoTesting extends ControllerBase {
             'exportExcel debe aplicar el limite de frecuencia/concurrencia y responder 429');
         $this->addCase($results, 'export_auditoria_Q11', str_contains($exp, "'audit'     => ['controller' => \$this->controllerName, 'userId' => \$userId]"),
             'exportExcel debe pedir la auditoria al descargar');
-        $this->addCase($results, 'export_truncado', str_contains($exp, 'count($data) > $maxRows') && str_contains($exp, 'FunctionsExportExcel::maxRows()'),
+        $this->addCase($results, 'export_truncado', str_contains($exp, 'count($data) > $maxRows') && str_contains($exp, 'FunctionsExportData::maxRows()'),
             'debe avisar el truncado al superar el tope N_MaxExportRows');
         $this->addCase($results, 'export_hoja_filtros', str_contains($exp, "'filters'   => []") && str_contains($exp, "'user'      => (string) (\$userData['UserName']"),
             'la hoja Filtros debe llevar el usuario (sin filtros)');
-        $this->addCase($results, 'export_nombre_fijo', str_contains($exp, "->download('Entidades'") && !preg_match('/download\(\s*\$_(POST|GET|REQUEST)/', $exp),
+        $this->addCase($results, 'export_nombre_fijo', str_contains($exp, "->downloadExcel('Entidades'") && !preg_match('/downloadExcel\(\s*\$_(POST|GET|REQUEST)/', $exp),
             'el nombre del archivo lo fija el servidor');
         $this->addCase($results, 'export_sin_formatear_en_php', !str_contains($exp, 'number_format') && !str_contains($exp, 'htmlspecialchars') && !str_contains($exp, 'fechaEstandar') && !str_contains($exp, 'formatPhone'),
             'las filas deben ser valores crudos');
         $this->addCase($results, 'export_sin_password', !str_contains($exp, 'password') && !str_contains($this->cuerpoMetodo($src, 'getDataExport'), 'password'),
             'la exportacion no debe incluir la contrasena');
-        $this->addCase($results, 'export_sin_legado', !preg_match('/PhpSpreadsheet|PHPExcel|fputcsv|ZipArchive|Content-Disposition/', $src) && str_contains($src, 'new FunctionsExportExcel()'),
+        $this->addCase($results, 'export_sin_legado', !preg_match('/PhpSpreadsheet|PHPExcel|fputcsv|ZipArchive|Content-Disposition/', $src) && str_contains($src, 'new FunctionsExportData()'),
             'el controlador usa el helper; no debe usar librerias ni cabeceras de descarga');
 
         /*=========== Columnas = columnas de la vista ===========*/

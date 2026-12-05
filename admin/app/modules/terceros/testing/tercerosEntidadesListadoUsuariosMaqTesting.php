@@ -93,6 +93,16 @@ class tercerosEntidadesListadoUsuariosMaqTesting extends ControllerBase {
     }
 
     /*******************************************************************/
+    // El instalador lista el controlador en RutaController() (cadena CSV)
+    /*******************************************************************/
+    private function instaladorListaControlador(string $instalador, string $controlador): bool{
+        if (!preg_match('/function\s+RutaController\s*\(\)\s*\{(.*?)return\s+\$RutaController/s', $instalador, $m)) {
+            return false;
+        }
+        return preg_match('/[\'"],?'.preg_quote($controlador, '/').'[\'"]/', $m[1]) === 1;
+    }
+
+    /*******************************************************************/
     // Fuente del controlador completo
     /*******************************************************************/
     private function fuenteControlador(): string{
@@ -458,8 +468,19 @@ class tercerosEntidadesListadoUsuariosMaqTesting extends ControllerBase {
         $this->addCase($results, 'update_transaccion_orden',
             $posBegin < $posDelete && $posDelete < $posInsert && $posInsert < $posCommit && $posCommit < $posSuccess,
             'Update() ejecuta la transaccion en un orden incorrecto');
-        $this->addCase($results, 'update_revierte_en_ambas_escrituras', substr_count($update, 'failOperation(') === 2,
-            'Update() debe revertir con failOperation tanto si falla el borrado como la insercion');
+        $revierteTras = static function (string $fuente, string $variable): bool {
+            // Tras la escritura: si $variable['status'] === false -> Rollback -> Response::error(500) con el error de la escritura
+            return (bool)preg_match(
+                '/if \(\$'.$variable.'\[\'status\'\] === false\) \{\s*(?:\/\/[^\n]*\s*)*\$this->Base_transactionRollback\(\);\s*(?:\/\/[^\n]*\s*)*Response::error\(\'[^\']+\', 500, \$'.$variable.'\[\'error\'\] \?\? \'\'\);/',
+                $fuente
+            );
+        };
+        $this->addCase($results, 'update_revierte_en_ambas_escrituras',
+            $revierteTras($update, 'respDel') && $revierteTras($update, 'respIns'),
+            'Update() debe ejecutar Base_transactionRollback() y Response::error(500) tanto si falla el borrado (respDel) como la insercion (respIns)');
+        $this->addCase($results, 'update_revierte_si_falla_commit',
+            (bool)preg_match('/\$ResponseCommit\[\'status\'\] === false\) \{\s*(?:\/\/[^\n]*\s*)*\$this->Base_transactionRollback\(\);/', $update),
+            'Update() no revierte la transaccion si Base_transactionCommit() falla');
 
         /*====================================*/
         // dataCheck_1 devuelve el contrato esperado por Base_insertMultiple
@@ -547,7 +568,7 @@ class tercerosEntidadesListadoUsuariosMaqTesting extends ControllerBase {
         // Instalador: el controlador forma parte del permiso raiz y la tabla existe
         /*====================================*/
         $instalador = $this->codigoFuente($this->rutaModulo('../installer/'.self::INSTALADOR.'.php'));
-        $this->addCase($results, 'instalador_lista_controlador', str_contains($instalador, '"'.self::CONTROLADOR.'"'),
+        $this->addCase($results, 'instalador_lista_controlador', $this->instaladorListaControlador($instalador, self::CONTROLADOR),
             'RutaController() del instalador no incluye '.self::CONTROLADOR);
         $this->addCase($results, 'instalador_tabla', str_contains($instalador, "'table'      => 'terceros_entidades_listado_usuarios_maq'"),
             'el instalador no crea la tabla terceros_entidades_listado_usuarios_maq');

@@ -358,16 +358,16 @@ class kanbanTareasTareasTesting extends ControllerBase {
             $this->addCase($results, 'id_validado_'.$metodo, str_contains($cuerpo, 'isValidDecrypted(') && str_contains($cuerpo, "Response::error('Registro inválido', 400)"),
                 $metodo.'() debe validar el ID descifrado y responder 400 ante uno invalido');
             $this->addCase($results, 'trabajos_solo_si_se_usan_'.$metodo,
-                str_contains($cuerpo, '$arrUserData["KanbanTareasUsoTareas"]==2') && str_contains($cuerpo, "'table'   => 'kanban_trabajos'")
+                str_contains($cuerpo, '$arrUserData["KanbanTareasUsoTareas"] === 2') && str_contains($cuerpo, "'table'   => 'kanban_trabajos'")
                 && str_contains($cuerpo, "'where'   => 'idEstado = ?'") && str_contains($cuerpo, "\$arrTrabajos['data']   = [];"),
                 $metodo.'() debe cargar los trabajos activos solo con tareas especificas (si no, lista vacia)');
         }
         $this->addCase($results, 'newdata_maneja_fallo',
-            str_contains($newData, "if(\$rowData['status'] && \$arrTrabajos['status'])") && str_contains($newData, 'mergeResponses([$rowData,$arrTrabajos])')
+            str_contains($newData, "if(\$rowData['status'] === true && \$arrTrabajos['status'] === true)") && str_contains($newData, 'mergeResponses([$rowData,$arrTrabajos])')
             && str_contains($newData, 'showError(2, $f3, $result)'),
             'NewData() debe comprobar el status de la tarea y los trabajos y usar showError(2)/mergeResponses()');
         $this->addCase($results, 'getid_maneja_fallo',
-            str_contains($getId, "if(\$rowData['status'] && \$arrTrabajos['status'] && \$arrEstadoTrabajo['status'])") && str_contains($getId, 'mergeResponses([$rowData,$arrTrabajos,$arrEstadoTrabajo])')
+            str_contains($getId, "if(\$rowData['status'] === true && \$arrTrabajos['status'] === true && \$arrEstadoTrabajo['status'] === true)") && str_contains($getId, 'mergeResponses([$rowData,$arrTrabajos,$arrEstadoTrabajo])')
             && str_contains($getId, 'showError(2, $f3, $result)'),
             'GetID() debe comprobar el status de las tres consultas y usar showError(2)/mergeResponses()');
 
@@ -454,10 +454,10 @@ class kanbanTareasTareasTesting extends ControllerBase {
             && !str_contains($insert, 'Fecha_Actual') && !str_contains($insert, 'Hora_Actual') && str_contains($insert, "'novalidate' => true"),
             'Insert() debe registrar en el historial una sola entrada «Nueva Tarea Asignada» con todas las subtareas, con la fecha y hora del servidor');
         $this->addCase($results, 'insert_transaccion_completa',
-            substr_count($insert, 'Base_transactionBegin()') === 1 && substr_count($insert, 'Base_transactionCommit()') === 1 && substr_count($insert, 'Base_transactionRollback()') === 0
-            && substr_count($insert, 'failOperation(') >= 2
+            substr_count($insert, 'Base_transactionBegin()') === 1 && substr_count($insert, 'Base_transactionCommit()') === 1 && substr_count($insert, 'Base_transactionRollback()') === 3
+            && substr_count($insert, "Response::error('Error al operar con la Base de Datos', 500,") === 3
             && strpos($insert, 'Base_transactionCommit()') < strpos($insert, 'Response::success('),
-            'Insert() debe abrir una transaccion, revertirla ante el fallo de las subtareas o del historial y confirmarla antes de responder');
+            'Insert() debe abrir una transaccion, revertirla ante el fallo de las subtareas, del historial o de la confirmacion (3 rollback con 500) y confirmarla antes de responder');
         $this->addCase($results, 'insert_comprueba_resultados',
             str_contains($insert, "if (\$respTareas['status'] === false)") && str_contains($insert, "if (\$xInsert['status'] === false)"),
             'Insert() debe comprobar el resultado de cada escritura (antes siempre respondia 200)');
@@ -502,8 +502,8 @@ class kanbanTareasTareasTesting extends ControllerBase {
             'Update() no declara los campos y obligatorios de la subtarea');
         $this->addCase($results, 'update_base', str_contains($update, '$this->Base_update(') && str_contains($update, '$this->dataCheck_1($_POST)'),
             'Update() debe chequear con dataCheck_1 y escribir con Base_update()');
-        $this->addCase($results, 'update_falla_500', str_contains($update, "if (\$Response['status'] === false)") && str_contains($update, "failOperation("),
-            'Update() debe responder 500 controlado ante un fallo de escritura');
+        $this->addCase($results, 'update_falla_500', str_contains($update, "if (\$Response['status'] === false)") && substr_count($update, "Response::error('Error al operar con la Base de Datos', 500,") === 5,
+            'Update() debe responder 500 controlado ante cada uno de sus 5 fallos de escritura o lectura');
         $this->addCase($results, 'update_catalogos_con_status',
             str_contains($update, "(\$arrEstadoTrabajo['status'] ? \$arrEstadoTrabajo['data'] : [])") && str_contains($update, "(\$arrTrabajos['status'] ? \$arrTrabajos['data'] : [])"),
             'Update() debe recorrer los catalogos solo si su consulta respondio (si no, listas vacias)');
@@ -519,15 +519,17 @@ class kanbanTareasTareasTesting extends ControllerBase {
             'Update() debe registrar en el historial solo cuando hay cambios, con la fecha y hora del servidor');
         $this->addCase($results, 'update_respuesta', substr_count($update, 'Response::success(') === 1 && str_contains($update, "Response::success(\$Response['data'])"),
             'Update() debe responder 200 con el resultado');
-        $this->addCase($results, 'update_sin_transaccion', !str_contains($update, 'Base_transaction'),
-            'Update() no usa transaccion (una sola escritura principal): si se agrega, debe actualizarse esta prueba');
+        $this->addCase($results, 'update_con_transaccion',
+            substr_count($update, 'Base_transactionBegin()') === 1 && substr_count($update, 'Base_transactionCommit()') === 1 && substr_count($update, 'Base_transactionRollback()') === 5
+            && strpos($update, 'Base_transactionBegin()') < strpos($update, '$this->Base_update(') && strpos($update, 'Base_transactionCommit()') < strpos($update, 'Response::success('),
+            'Update() debe abrir una transaccion antes de escribir, revertirla ante cada uno de sus 5 puntos de fallo y confirmarla antes de responder');
 
         /*====================================*/
-        // Conjunto: solo Insert usa transaccion, sin borrado
+        // Conjunto: solo Insert y Update usan transaccion, sin borrado
         /*====================================*/
-        $this->addCase($results, 'transaccion_solo_en_insert',
-            substr_count($codigo, 'Base_transactionBegin()') === 1 && substr_count($codigo, 'Base_transactionCommit()') === 1 && substr_count($codigo, 'Base_transactionRollback()') === 0,
-            'solo Insert() debe usar transaccion (1 begin, 1 commit; fallos via failOperation)');
+        $this->addCase($results, 'transaccion_en_insert_y_update',
+            substr_count($codigo, 'Base_transactionBegin()') === 2 && substr_count($codigo, 'Base_transactionCommit()') === 2 && substr_count($codigo, 'Base_transactionRollback()') === 8,
+            'solo Insert() y Update() deben usar transaccion (2 begin, 2 commit y 8 rollback explicitos)');
         $this->addCase($results, 'sin_borrado', !str_contains($codigo, 'Base_delete') && !str_contains($codigo, "REQUEST_METHOD'] !== 'DELETE'"),
             'las subtareas no se borran desde este controlador');
         $this->addCase($results, 'respuestas_exito', substr_count($codigo, 'Response::success(') === 2,
@@ -610,7 +612,7 @@ class kanbanTareasTareasTesting extends ControllerBase {
         $instalador = $this->codigoFuente($this->rutaModulo('../installer/'.self::INSTALADOR.'.php'));
         $this->addCase($results, 'instalador_sin_permiso_propio', !preg_match("/'RutaController'\s*=>\s*'kanbanTareasTareas'/", $instalador),
             'kanbanTareasTareas declara un permiso propio: debe colgar del permiso de kanbanTareas');
-        $this->addCase($results, 'instalador_desinstala_subtareas', str_contains($instalador, '"kanbanTareasTareas"'),
+        $this->addCase($results, 'instalador_desinstala_subtareas', (bool)preg_match("/\\\$RutaController\\s*\\.?=\\s*'[,]?kanbanTareasTareas'/", $instalador),
             'RutaController() no lista kanbanTareasTareas y dejaria rutas huerfanas al desinstalar');
 
         /*====================================*/

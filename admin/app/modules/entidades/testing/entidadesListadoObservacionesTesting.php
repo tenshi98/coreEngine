@@ -76,6 +76,16 @@ class entidadesListadoObservacionesTesting extends ControllerBase {
     }
 
     /*******************************************************************/
+    // El instalador lista el controlador en RutaController() (cadena CSV)
+    /*******************************************************************/
+    private function instaladorListaControlador(string $instalador, string $controlador): bool{
+        if (!preg_match('/function\s+RutaController\s*\(\)\s*\{(.*?)return\s+\$RutaController/s', $instalador, $m)) {
+            return false;
+        }
+        return preg_match('/[\'"],?'.preg_quote($controlador, '/').'[\'"]/', $m[1]) === 1;
+    }
+
+    /*******************************************************************/
     // Fuente del controlador bajo prueba
     /*******************************************************************/
     private function fuenteControlador(): string{
@@ -305,8 +315,8 @@ class entidadesListadoObservacionesTesting extends ControllerBase {
 
         $this->addCase($results, 'tipoview_modal', substr_count($codigo, 'showVista(2,') === 5,
             'las cuatro vistas deben servirse como modal/parcial con showVista(2,): UpdateList() usa dos (tabla completa y fragmento de filas, ADR-0022)');
-        $this->addCase($results, 'rutavista_resuelta', substr_count($codigo, 'returnRutaVista(__DIR__') === 4,
-            'las vistas no resuelven su ruta con returnRutaVista()');
+        $this->addCase($results, 'rutavista_resuelta', substr_count($codigo, 'returnRutaVista(__DIR__') === 5,
+            'las vistas no resuelven su ruta con returnRutaVista() (5: una por showVista(2,), incluidas las dos de UpdateList, ADR-0022)');
         $this->addCase($results, 'errores_showerror', substr_count($codigo, 'showError(2, $f3, $result)') === 4,
             'las vistas no manejan el fallo de consulta con showError()');
         $this->addCase($results, 'fallback_mergeresponses', substr_count($codigo, 'mergeResponses(') === 4,
@@ -330,9 +340,9 @@ class entidadesListadoObservacionesTesting extends ControllerBase {
             preg_match_all('/LEFT JOIN usuarios_listado\s+ON usuarios_listado\.idUsuario\s+= entidades_listado_observaciones\.idUsuario/', $codigo) === 2,
             'UpdateList() y View() deben unir el usuario autor de la observacion');
         $this->addCase($results, 'listado_con_editor',
-            preg_match_all('/LEFT JOIN usuarios_listado AS usuarios_edicion\s+ON usuarios_edicion\.idUsuario\s+= entidades_listado_observaciones\.idUsuarioEdicion/', $codigo) === 1
-            && str_contains($codigo, 'entidades_listado_observaciones.FechaEdicion') && str_contains($codigo, 'usuarios_edicion.Nombre AS UsuarioEdicion'),
-            'UpdateList() debe unir el usuario que edito y entregar FechaEdicion');
+            preg_match_all('/LEFT JOIN usuarios_listado AS usuarios_edicion\s+ON usuarios_edicion\.idUsuario\s+= entidades_listado_observaciones\.idUsuarioEdicion/', $codigo) === 2
+            && substr_count($codigo, 'entidades_listado_observaciones.FechaEdicion,') >= 2 && substr_count($codigo, 'usuarios_edicion.Nombre AS UsuarioEdicion') === 2,
+            'UpdateList() y View() deben unir el usuario que edito y entregar FechaEdicion');
         $this->addCase($results, 'detalle_por_observacion', str_contains($codigo, "'where'   => 'entidades_listado_observaciones.idObservaciones = ?'"),
             'View() no consulta la observacion por idObservaciones');
         $this->addCase($results, 'getid_por_observacion',
@@ -505,7 +515,7 @@ class entidadesListadoObservacionesTesting extends ControllerBase {
         $esperadas = [
             'nuevo'     => ['1 '.self::RUTA_WEB_OBSERVACIONES.'/new/@id',        'entidadesListadoObservaciones->New',        2],
             'refrescar' => ['1 '.self::RUTA_WEB_OBSERVACIONES.'/updateList/@id', 'entidadesListadoObservaciones->UpdateList', 2],
-            'ver'       => ['1 '.self::RUTA_WEB_OBSERVACIONES.'/view/@id',       'entidadesListadoObservaciones->View',       2],
+            'ver'       => ['1 '.self::RUTA_WEB_OBSERVACIONES.'/view/@id',       'entidadesListadoObservaciones->View',       1],
             'getid'     => ['1 '.self::RUTA_WEB_OBSERVACIONES.'/getID/@id',      'entidadesListadoObservaciones->GetID',      2],
             'crear'     => ['2 '.self::RUTA_WEB_OBSERVACIONES,                   'entidadesListadoObservaciones->Insert',     2],
             'editar'    => ['2 '.self::RUTA_WEB_OBSERVACIONES.'/update',         'entidadesListadoObservaciones->Update',     2],
@@ -538,7 +548,7 @@ class entidadesListadoObservacionesTesting extends ControllerBase {
         // Desinstalacion: el sub-recurso debe estar en RutaController()
         /*====================================*/
         $instalador = $this->codigoFuente($this->rutaModulo('../installer/entidadesInstaller.php'));
-        $this->addCase($results, 'instalador_desinstala_subrecurso', str_contains($instalador, '"entidadesListadoObservaciones"'),
+        $this->addCase($results, 'instalador_desinstala_subrecurso', $this->instaladorListaControlador($instalador, 'entidadesListadoObservaciones'),
             'RutaController() no lista entidadesListadoObservaciones y dejaria rutas huerfanas al desinstalar');
 
         /************************************/

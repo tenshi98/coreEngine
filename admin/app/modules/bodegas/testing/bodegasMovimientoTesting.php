@@ -229,6 +229,7 @@ class bodegasMovimientoTesting extends ControllerBase {
                 'BodegaEgreso'     => 'Bodega Norte',
                 'Bodega'           => 'Bodega Central',
                 'ProductoNombre'   => 'Producto Demo',
+                'UsuarioNombre'    => 'Usuario Demo',
             ],
             'arrProductosDetalle' => [[
                 'idExistencia'     => 4,
@@ -431,8 +432,8 @@ class bodegasMovimientoTesting extends ControllerBase {
             'los metodos no manejan la ruta de error con showError()');
         $this->addCase($results, 'usuario', str_contains($codigo, 'getUserData($f3)'),
             'el controlador no obtiene los datos del usuario');
-        $this->addCase($results, 'permisos_transaccion', str_contains($codigo, 'getArrLevel($f3, $tsrxName)'),
-            'el controlador no resuelve los permisos con el nombre de la transaccion');
+        $this->addCase($results, 'permisos_transaccion', substr_count($codigo, "getArrLevel(\$f3, \$TipoDocs['tsrxName'])") === 5,
+            'se esperaban 5 getArrLevel($f3, $TipoDocs[\'tsrxName\']) (las 5 vistas): el controlador no resuelve los permisos con el nombre de la transaccion');
         $this->addCase($results, 'metadatos_pagina',
             str_contains($codigo, "'PageTitle'") && str_contains($codigo, "'TableTitle'"),
             'listAll() no asigna PageTitle y TableTitle');
@@ -514,6 +515,59 @@ class bodegasMovimientoTesting extends ControllerBase {
             'createMov() no devuelve codigo 200 en el camino feliz');
         $this->addCase($results, 'create_respuesta_400', substr_count($codigo, "'code' => 400") >= 5,
             'createMov() no valida las entradas con codigo 400');
+
+        /*====================================*/
+        // Conteos de transaccion por metodo (rollback explicito + Response/return de error)
+        /*====================================*/
+        $iniUpd    = strpos($codigo, 'public function Update(');
+        $finUpd    = strpos($codigo, 'public function Delete(');
+        $iniCrear  = strpos($codigo, 'public function createMov(');
+        $iniRemove = strpos($codigo, 'public function removeMov(');
+        $finRemove = strpos($codigo, 'public function insertarProductoMovimiento(');
+        $cuerpoUpd    = ($iniUpd !== false && $finUpd !== false) ? substr($codigo, $iniUpd, $finUpd - $iniUpd) : '';
+        $cuerpoCrear  = ($iniCrear !== false && $iniRemove !== false) ? substr($codigo, $iniCrear, $iniRemove - $iniCrear) : '';
+        $cuerpoRemove = ($iniRemove !== false && $finRemove !== false) ? substr($codigo, $iniRemove, $finRemove - $iniRemove) : '';
+        $this->addCase($results, 'transaccion_rollback_total', substr_count($codigo, 'Base_transactionRollback(') === 32,
+            'se esperaban 32 Base_transactionRollback( explicitos (Update 2, createMov 17 incluidos los 2 del anti-duplicado y removeMov 13)');
+        $this->addCase($results, 'update_rollback_http',
+            substr_count($cuerpoUpd, 'Base_transactionRollback()') === 2
+            && substr_count($cuerpoUpd, "Response::error('Error al operar con la Base de Datos', 500, ") === 2,
+            'Update() debe revertir con Base_transactionRollback() y responder 500 en sus 2 salidas de fallo (Base_update y commit)');
+        $this->addCase($results, 'create_rollback_conteo', $cuerpoCrear !== '' && substr_count($cuerpoCrear, 'Base_transactionRollback(') === 17,
+            'createMov() debe tener 17 Base_transactionRollback( explicitos (uno por cada paso que puede fallar)');
+        $this->addCase($results, 'remove_rollback_conteo', $cuerpoRemove !== '' && substr_count($cuerpoRemove, 'Base_transactionRollback(') === 13,
+            'removeMov() debe tener 13 Base_transactionRollback( explicitos (uno por cada paso que puede fallar)');
+        $this->addCase($results, 'lock_filas_conteo',
+            substr_count($codigo, 'lockRowsForUpdate(') === 2 && substr_count($cuerpoCrear, 'lockRowsForUpdate(') === 1 && substr_count($cuerpoRemove, 'lockRowsForUpdate(') === 1,
+            'se esperaba 1 lockRowsForUpdate() en createMov (productos) y 1 en removeMov (movimiento)');
+
+        /*====================================*/
+        // Anti-duplicado de movimiento por documento en createMov() (ADR-0034, capa B)
+        /*====================================*/
+        $posLock   = strpos($cuerpoCrear, "lockRowsForUpdate('productos_listado', 'idProducto'");
+        $posBloque = strpos($cuerpoCrear, 'Anti-duplicado (ADR-0034');
+        $posGuarda = strpos($cuerpoCrear, "'where'   => 'idFacturacion = ?'");
+        $posInsert = strpos($cuerpoCrear, '$this->Base_insert(');
+        $this->addCase($results, 'antiduplicado_guarda_existe',
+            $cuerpoCrear !== '' && $posBloque !== false && $posGuarda !== false
+            && str_contains($cuerpoCrear, "!empty(\$PostData['idFacturacion']) && (int)\$PostData['idFacturacion'] > 0")
+            && str_contains($cuerpoCrear, "'table'   => 'bodegas_movimientos'")
+            && substr_count($cuerpoCrear, '$this->Base_GetByID(') === 1,
+            'createMov() debe declarar la guarda Anti-duplicado que busca un movimiento previo del mismo idFacturacion (solo si viene informado)');
+        $this->addCase($results, 'antiduplicado_lock_previo',
+            $posLock !== false && $posBloque !== false && $posInsert !== false
+            && $posLock < $posBloque && $posBloque < $posGuarda && $posGuarda < $posInsert,
+            'createMov() debe bloquear los productos con lockRowsForUpdate() antes de la guarda de duplicado y esta antes de Base_insert()');
+        $this->addCase($results, 'antiduplicado_responde_409',
+            substr_count($codigo, "'code' => 409") === 1
+            && str_contains($cuerpoCrear, "return ['code' => 409, 'message' => 'Este documento ya generó su movimiento de bodega']"),
+            'createMov() debe devolver code 409 cuando el documento ya generó su movimiento de bodega');
+        $this->addCase($results, 'antiduplicado_409_con_rollback',
+            preg_match("/Base_transactionRollback\(\['newBDConn' => \\\$DBConn\]\);(?:(?!Base_transactionRollback)[\s\S]){0,200}?return \['code' => 409/", $cuerpoCrear) === 1,
+            'createMov() debe revertir la transaccion sobre $DBConn justo antes de devolver el 409');
+        $this->addCase($results, 'antiduplicado_2_rollback_nuevos',
+            substr_count(substr($cuerpoCrear, (int)$posBloque, (int)($posInsert - $posBloque)), 'Base_transactionRollback(') === 2,
+            'la guarda anti-duplicado debe revertir en sus 2 salidas (fallo de la consulta y duplicado encontrado)');
 
         /*====================================*/
         // Los identificadores se descifran antes de operar

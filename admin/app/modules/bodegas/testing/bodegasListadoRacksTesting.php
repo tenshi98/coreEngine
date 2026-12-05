@@ -13,8 +13,8 @@
  *  - Cada metodo devuelve un arreglo [caso => 'OK'|'FALLO: razon'].
  *  - Si el metodo declara parametros, el runner le inyecta la instancia de F3.
  *
- * Nota de diseno: el controlador abre `Base_transactionBegin()` y revertir con
- * `failOperation()` ante cada fallo (rollback gestionado), confirmando con `Base_transactionCommit()`
+ * Nota de diseno: el controlador abre `Base_transactionBegin()` y revierte con
+ * `Base_transactionRollback()` + `Response::error()` ante cada fallo, confirmando con `Base_transactionCommit()`
  * antes de `Response::success()`. No se invocan las rutas de escritura (terminan en `exit`).
  *
  * @see skills/testing/SKILL.md
@@ -24,7 +24,7 @@ class bodegasListadoRacksTesting extends ControllerBase {
     private const CONTROLADOR          = 'bodegasListadoRacks';
     private const CONTROLADOR_PERMISOS = 'bodegasListado';
     private const RUTA_WEB             = 'administracion/bodegas/listado/reticular';
-    private const VISTA_BASE           = 'bodegasListado-Resumen-Reticulado';
+    private const VISTA_BASE           = 'bodegasListadoRacks';
     private const NIVELES              = [1, 2, 3, 4];
 
     public function __construct(){
@@ -99,9 +99,13 @@ class bodegasListadoRacksTesting extends ControllerBase {
         $this->addCase($results, 'transaccion_'.$metodo.'_rollback',
             str_contains($cuerpo, 'Base_transactionRollback()'),
             $metodo.'(): no revierte la transaccion ante error (Base_transactionRollback)');
+        // Cada Base_transactionRollback() debe ir seguido de un Response::error() antes del siguiente rollback
+        $nRollback  = substr_count($cuerpo, 'Base_transactionRollback()');
+        $nConRespuesta = preg_match_all("/Base_transactionRollback\(\);(?:(?!Base_transactionRollback)[\s\S])*?Response::error\(/", $cuerpo);
         $this->addCase($results, 'transaccion_'.$metodo.'_rollback_antes_error',
-            str_contains($cuerpo, 'failOperation('),
-            $metodo.'(): no invoca failOperation en puntos de fallo');
+            $nRollback > 0 && $nConRespuesta === $nRollback
+            && str_contains($cuerpo, "Response::error('Error al operar con la Base de Datos', 500, "),
+            $metodo.'(): cada Base_transactionRollback() debe ir seguido de Response::error() y debe responder 500 ante el fallo de la Base (rollback: '.$nRollback.', con respuesta: '.$nConRespuesta.')');
         $this->addCase($results, 'transaccion_'.$metodo.'_commit_antes_exito',
             strpos($cuerpo, 'Base_transactionCommit()') !== false &&
             strpos($cuerpo, 'Response::success(') !== false &&

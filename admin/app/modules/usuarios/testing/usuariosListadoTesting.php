@@ -82,6 +82,16 @@ class usuariosListadoTesting extends ControllerBase {
     }
 
     /*******************************************************************/
+    // El instalador lista el controlador en RutaController() (cadena CSV)
+    /*******************************************************************/
+    private function instaladorListaControlador(string $instalador, string $controlador): bool{
+        if (!preg_match('/function\s+RutaController\s*\(\)\s*\{(.*?)return\s+\$RutaController/s', $instalador, $m)) {
+            return false;
+        }
+        return preg_match('/[\'"],?'.preg_quote($controlador, '/').'[\'"]/', $m[1]) === 1;
+    }
+
+    /*******************************************************************/
     // Fuente del controlador bajo prueba
     /*******************************************************************/
     private function fuenteControlador(): string{
@@ -448,10 +458,10 @@ class usuariosListadoTesting extends ControllerBase {
         foreach (['View', 'Resumen'] as $metodo) {
             $cuerpo = $this->cuerpoMetodo($metodo);
             $this->addCase($results, 'permisos_bodegas_'.$metodo,
-                str_contains($cuerpo, '$arrUserData["usuariosPermisosBodegas"]==2'),
+                str_contains($cuerpo, '$arrUserData["usuariosPermisosBodegas"] === 2'),
                 $metodo.'() no condiciona las bodegas a usuariosPermisosBodegas');
             $this->addCase($results, 'permisos_maquinas_'.$metodo,
-                str_contains($cuerpo, '$arrUserData["usuariosPermisosMaquinas"]==2'),
+                str_contains($cuerpo, '$arrUserData["usuariosPermisosMaquinas"] === 2'),
                 $metodo.'() no condiciona las maquinas a usuariosPermisosMaquinas');
             $this->addCase($results, 'fallback_vacio_'.$metodo,
                 str_contains($cuerpo, "['status'] = true") && str_contains($cuerpo, "['data']   = []"),
@@ -529,8 +539,8 @@ class usuariosListadoTesting extends ControllerBase {
         $this->addCase($results, 'insert_password_forzar_cambio',
             str_contains($insert, "\$_POST['PasswordForzarCambio'] = 1") && str_contains($insert, "\$_POST['PasswordUltimoCambio']"),
             'Insert() no fuerza el cambio de password en el primer ingreso');
-        $this->addCase($results, 'insert_falla_gestionada', str_contains($insert, 'failOperation('),
-            'Insert() no gestiona la falla con failOperation()');
+        $this->addCase($results, 'insert_falla_gestionada', preg_match('/Base_transactionRollback\(\);\s*(?:\/\/[^\n]*\s*)*(?:if \(is_array\([^\n]*\) \{\s*(?:\/\/[^\n]*\s*)*Response::error\([^\n]*\);\s*\}\s*(?:\/\/[^\n]*\s*)*)?Response::error\(\'[^\']+\', 500, \$Response\[\'error\'\] \?\? \'\'\);/', $insert) === 1,
+            'Insert() no gestiona la falla de escritura con Base_transactionRollback() + Response::error(500)');
         $this->addCase($results, 'insert_respuesta', str_contains($insert, 'Response::success('),
             'Insert() no responde con Response::success()');
         $this->addCase($results, 'insert_id_cifrado', str_contains($insert, "encryptDecrypt('encrypt'"),
@@ -561,8 +571,8 @@ class usuariosListadoTesting extends ControllerBase {
         $this->addCase($results, 'update_archivos_imagen',
             str_contains($update, "'ValidarTipo'   => 'image'") && str_contains($update, "'ValidarPeso'   => 10"),
             'Update() no restringe la subida a imagenes con peso maximo');
-        $this->addCase($results, 'update_falla_gestionada', str_contains($update, 'failOperation('),
-            'Update() no gestiona la falla con failOperation()');
+        $this->addCase($results, 'update_falla_gestionada', preg_match('/Base_transactionRollback\(\);\s*(?:\/\/[^\n]*\s*)*(?:if \(is_array\([^\n]*\) \{\s*(?:\/\/[^\n]*\s*)*Response::error\([^\n]*\);\s*\}\s*(?:\/\/[^\n]*\s*)*)?Response::error\(\'[^\']+\', 500, \$Response\[\'error\'\] \?\? \'\'\);/', $update) === 1,
+            'Update() no gestiona la falla de escritura con Base_transactionRollback() + Response::error(500)');
 
         /*====================================*/
         // Delete: verbo DELETE, transaccion y borrado en cascada
@@ -573,8 +583,9 @@ class usuariosListadoTesting extends ControllerBase {
         $this->addCase($results, 'delete_transaccion',
             str_contains($delete, 'Base_transactionBegin()')
             && str_contains($delete, 'Base_transactionCommit()')
-            && str_contains($delete, 'failOperation('),
-            'Delete() debe usar Begin/Commit y failOperation (rollback gestionado)');
+            && preg_match('/Base_transactionRollback\(\);\s*(?:\/\/[^\n]*\s*)*(?:if \(is_array\([^\n]*\) \{\s*(?:\/\/[^\n]*\s*)*Response::error\([^\n]*\);\s*\}\s*(?:\/\/[^\n]*\s*)*)?Response::error\(\'[^\']+\', 500, \$Response\[\'error\'\] \?\? \'\'\);/', $delete) === 1
+            && substr_count($delete, 'Base_transactionRollback()') === 3,
+            'Delete() debe usar Begin/Commit y revertir con Base_transactionRollback() + Response::error(500) si falla el borrado principal, el de las relacionadas o el commit');
         $this->addCase($results, 'delete_orden_transaccion',
             strpos($delete, 'Base_transactionBegin()') < strpos($delete, 'Base_delete(')
             && strpos($delete, 'Base_delete(') < strpos($delete, 'Base_transactionCommit()'),
@@ -644,7 +655,7 @@ class usuariosListadoTesting extends ControllerBase {
         $esperadas = [
             'listado'         => ['1 '.self::RUTA_WEB.'/listAll',              'usuariosListado->listAll',       1],
             'buscar'          => ['2 '.self::RUTA_WEB.'/search',               'usuariosListado->UpdateList',    1],
-            'refrescar'       => ['1 '.self::RUTA_WEB.'/updateList',           'usuariosListado->UpdateList',    2],
+            'refrescar'       => ['1 '.self::RUTA_WEB.'/updateList',           'usuariosListado->UpdateList',    1],
             'ver'             => ['1 '.self::RUTA_WEB.'/view/@id',             'usuariosListado->View',          1],
             'resumen'         => ['1 '.self::RUTA_WEB.'/resumen/@id',          'usuariosListado->Resumen',       2],
             'resumen_update'  => ['1 '.self::RUTA_WEB.'/resumenUpdate/@id',    'usuariosListado->ResumenUpdate', 2],
@@ -726,7 +737,7 @@ class usuariosListadoTesting extends ControllerBase {
         // Desinstalacion: el controlador principal debe estar en RutaController()
         /*====================================*/
         $this->addCase($results, 'instalador_desinstala_controlador',
-            str_contains($instalador, "\$RutaController  = '\"usuariosListado\"'"),
+            $this->instaladorListaControlador($instalador, 'usuariosListado'),
             'RutaController() no lista usuariosListado y dejaria rutas huerfanas al desinstalar');
 
         /************************************/
@@ -1108,8 +1119,8 @@ class usuariosListadoTesting extends ControllerBase {
             && str_contains($resumen, '#resumen-obs"'),
             'Resumen no declara las pestanas resumen, edicion, imagen, permisos y observaciones');
         $this->addCase($results, 'resumen_pestanas_condicionales',
-            str_contains($resumen, '$data[\'UserData\']["usuariosPermisosBodegas"]==2')
-            && str_contains($resumen, '$data[\'UserData\']["usuariosPermisosMaquinas"]==2'),
+            str_contains($resumen, '$data[\'UserData\']["usuariosPermisosBodegas"] === 2')
+            && str_contains($resumen, '$data[\'UserData\']["usuariosPermisosMaquinas"] === 2'),
             'Resumen no condiciona las pestanas de bodegas y maquinas');
         $this->addCase($results, 'resumen_form_edicion', str_contains($resumen, 'id="FormEditData"'),
             'Resumen no declara el formulario FormEditData');

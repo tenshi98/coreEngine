@@ -167,8 +167,8 @@ class serviciosListadoObservacionesTesting extends ControllerBase {
         } catch (Throwable $e) {
             return [];
         }
-        preg_match_all('/"([^"]+)"/', $cadena, $matches);
-        return $matches[1] ?? [];
+        // RutaController() devuelve los controladores separados por coma
+        return array_values(array_filter(array_map('trim', explode(',', $cadena)), 'strlen'));
     }
 
     /*******************************************************************/
@@ -259,6 +259,7 @@ class serviciosListadoObservacionesTesting extends ControllerBase {
                 'UserType'             => 2,
             ],
             'UserAccess'       => ['LevelAccess' => $nivel, 'RouteAccess' => self::RUTA_WEB],
+            'moreId'           => 'idCifradoPrueba',
             'Fnc_FormInputs'   => new UIFormInputs(),
             'Fnc_Codification' => new FunctionsSecurityCodification(),
             'Fnc_DataDate'     => new FunctionsDataDate(),
@@ -411,7 +412,7 @@ class serviciosListadoObservacionesTesting extends ControllerBase {
         $this->addCase($results, 'lista_orden', str_contains($lista, "'order'   => 'servicios_listado_observaciones.idObservaciones ASC'"),
             'UpdateList() no ordena por idObservaciones ascendente');
         $this->addCase($results, 'lista_limite', substr_count($lista, "'limit'   => \$page['limit']") === 1 && str_contains($lista, '$this->getPageParams()')
-            && str_contains($lista, '$this->sliceMore(') && str_contains($lista, "header('X-Has-More: ") && str_contains($lista, "'-UpdateListRows.php'"),
+            && str_contains($lista, '$this->sliceMore(') && str_contains($lista, "header('X-Has-More: ") && str_contains($lista, "'-Resumen-Observaciones-UpdateListRows.php'"),
             'UpdateList() debe limitar con la carga incremental (limit $page, getPageParams, sliceMore, X-Has-More y -UpdateListRows)');
 
         $view = $this->cuerpoMetodo('View');
@@ -421,7 +422,7 @@ class serviciosListadoObservacionesTesting extends ControllerBase {
         $this->addCase($results, 'view_campos', str_contains($view, 'servicios_listado_observaciones.Observacion,')
             && str_contains($view, 'servicios_listado_observaciones.FechaCreacion,')
             && str_contains($view, 'usuarios_listado.Nombre AS Usuario')
-            && str_contains($view, 'LEFT JOIN usuarios_listado ON usuarios_listado.idUsuario = servicios_listado_observaciones.idUsuario'),
+            && (bool)preg_match('/LEFT JOIN usuarios_listado\s+ON usuarios_listado\.idUsuario\s+= servicios_listado_observaciones\.idUsuario/', $view),
             'View() no consulta Observacion, FechaCreacion y el autor (Usuario)');
 
         $getid = $this->cuerpoMetodo('GetID');
@@ -494,15 +495,16 @@ class serviciosListadoObservacionesTesting extends ControllerBase {
         $this->addCase($results, 'insert_sin_unicidad', (bool)preg_match("/'unique'\s*=>\s*''/", $insert),
             'Insert() no deberia exigir unicidad de la observacion');
         $this->addCase($results, 'insert_transaccion',
-            str_contains($insert, 'Base_transactionBegin()')
-            && str_contains($insert, 'Base_transactionCommit()')
-            && str_contains($insert, 'failOperation('),
-            'Insert() debe abrir transaccion y revertir con failOperation');
+            substr_count($insert, 'Base_transactionBegin()') === 1
+            && substr_count($insert, 'Base_transactionCommit()') === 1
+            && substr_count($insert, 'Base_transactionRollback()') === 2
+            && substr_count($insert, "Response::error('Error al operar con la Base de Datos', 500,") === 2,
+            'Insert() debe abrir transaccion y revertirla con Base_transactionRollback() y Response::error() 500 ante el fallo de escritura y de confirmacion');
         $this->addCase($results, 'insert_orden_transaccion',
-            strpos($insert, '$this->dataCheck($_POST)') < strpos($insert, 'Base_transactionBegin()')
-            && strpos($insert, 'Base_transactionBegin()') < strpos($insert, 'Base_insert(')
+            strpos($insert, 'Base_transactionBegin()') < strpos($insert, '$this->dataCheck($_POST)')
+            && strpos($insert, '$this->dataCheck($_POST)') < strpos($insert, 'Base_insert(')
             && strpos($insert, 'Base_insert(') < strpos($insert, 'Base_transactionCommit()'),
-            'Insert() no respeta el orden dataCheck, begin, insert, commit');
+            'Insert() no respeta el orden begin, dataCheck, insert, commit');
         $this->addCase($results, 'insert_respuesta', str_contains($insert, 'Response::success('),
             'Insert() no responde con Response::success()');
 
@@ -538,10 +540,11 @@ class serviciosListadoObservacionesTesting extends ControllerBase {
             (bool)preg_match("/'required'\s*=>\s*'idObservaciones,Observacion,idUsuarioEdicion,FechaEdicion'/", $update),
             'Update() no declara idObservaciones,Observacion,idUsuarioEdicion,FechaEdicion como obligatorios');
         $this->addCase($results, 'update_transaccion',
-            str_contains($update, 'Base_transactionBegin()')
-            && str_contains($update, 'Base_transactionCommit()')
-            && str_contains($update, 'failOperation('),
-            'Update() debe abrir transaccion y revertir con failOperation');
+            substr_count($update, 'Base_transactionBegin()') === 1
+            && substr_count($update, 'Base_transactionCommit()') === 1
+            && substr_count($update, 'Base_transactionRollback()') === 2
+            && substr_count($update, "Response::error('Error al operar con la Base de Datos', 500,") === 2,
+            'Update() debe abrir transaccion y revertirla con Base_transactionRollback() y Response::error() 500 ante el fallo de escritura y de confirmacion');
         $this->addCase($results, 'update_verbo_antes_de_transaccion',
             strpos($update, "REQUEST_METHOD'] !== 'POST'") < strpos($update, 'Base_transactionBegin()'),
             'Update() debe validar el verbo antes de abrir la transaccion');
@@ -564,10 +567,11 @@ class serviciosListadoObservacionesTesting extends ControllerBase {
         $this->addCase($results, 'delete_lee_cuerpo', str_contains($delete, 'parse_str(file_get_contents("php://input")'),
             'Delete() no lee el cuerpo DELETE con parse_str');
         $this->addCase($results, 'delete_transaccion',
-            str_contains($delete, 'Base_transactionBegin()')
-            && str_contains($delete, 'Base_transactionCommit()')
-            && str_contains($delete, 'failOperation('),
-            'Delete() debe abrir transaccion y revertir con failOperation');
+            substr_count($delete, 'Base_transactionBegin()') === 1
+            && substr_count($delete, 'Base_transactionCommit()') === 1
+            && substr_count($delete, 'Base_transactionRollback()') === 2
+            && substr_count($delete, "Response::error('Error al operar con la Base de Datos', 500,") === 2,
+            'Delete() debe abrir transaccion y revertirla con Base_transactionRollback() y Response::error() 500 ante el fallo de escritura y de confirmacion');
         $this->addCase($results, 'delete_verbo_antes_de_transaccion',
             strpos($delete, "REQUEST_METHOD'] !== 'DELETE'") < strpos($delete, 'Base_transactionBegin()'),
             'Delete() debe validar el verbo antes de abrir la transaccion');
@@ -1238,7 +1242,8 @@ class serviciosListadoObservacionesTesting extends ControllerBase {
         /*====================================*/
         // Escape antes de pintar
         /*====================================*/
-        $vistaListado = $this->codigoFuente($this->rutaVista('UpdateList'));
+        // La tabla delega las filas (acciones, texto de borrado y cifrado) en el parcial UpdateListRows
+        $vistaListado = $this->codigoFuente($this->rutaVista('UpdateList'))."\n".$this->codigoFuente($this->rutaVista('UpdateListRows'));
         $this->addCase($results, 'tabla_borrado_texto_fijo', str_contains($vistaListado, "'Observacion')"),
             'UpdateList debe pasar un texto fijo (no dato del usuario) como etiqueta de borrado');
         $this->addCase($results, 'tabla_id_cifrado',

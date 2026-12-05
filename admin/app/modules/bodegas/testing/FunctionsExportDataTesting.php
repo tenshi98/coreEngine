@@ -3,22 +3,22 @@
 /*                                              Se define la clase                                                 */
 /*******************************************************************************************************************/
 /**
- * Class FunctionsExportExcelTesting
+ * Class FunctionsExportDataTesting
  *
- * Pruebas del helper transversal `FunctionsExportExcel` (`vendors/application/functions/`,
+ * Pruebas del helper transversal `FunctionsExportData` (`vendors/application/functions/`,
  * ADR-0021). Se aloja en el modulo `bodegas` junto a `FunctionsMachineLearningTesting` (ADR-0008).
  *
  * Alcance: pruebas NO destructivas y sin base de datos: el helper es logica pura. Genera archivos
  * .xlsx temporales (borrados al terminar) y los relee con `IOFactory` solo en la prueba (nunca en el helper).
- * `download()` no se prueba directamente porque emite cabeceras y termina la peticion (`exit`);
- * se prueba `build()`, que es lo que `download()` sirve.
+ * `downloadExcel()` no se prueba directamente porque emite cabeceras y termina la peticion (`exit`);
+ * se prueba `buildExcel()`, que es lo que `downloadExcel()` sirve.
  *
  * Convenciones del sistema de testeos: toda prueba es un metodo publico que termina en "Test"
  * y devuelve [caso => 'OK'|'FALLO: razon'] (docs/architecture/testing/contract.md).
  *
  * @see skills/testing/SKILL.md
  */
-class FunctionsExportExcelTesting extends ControllerBase {
+class FunctionsExportDataTesting extends ControllerBase {
 
     /*******************************************************************/
     // Constructor
@@ -41,8 +41,8 @@ class FunctionsExportExcelTesting extends ControllerBase {
 
     /** Construye un libro, lo relee y borra el temporal. Devuelve [Spreadsheet, meta]. */
     private function construirYLeer(array $sheets, array $options = []): array{
-        $Export = new FunctionsExportExcel();
-        $path   = $Export->build($sheets, $options);
+        $Export = new FunctionsExportData();
+        $path   = $Export->buildExcel($sheets, $options);
         try {
             $book = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
         } finally {
@@ -67,19 +67,19 @@ class FunctionsExportExcelTesting extends ControllerBase {
      */
     public function cargaTest(){
         $results = [];
-        $ruta    = dirname(__DIR__, 5).'/vendors/application/functions/FunctionsExportExcel.php';
+        $ruta    = dirname(__DIR__, 5).'/vendors/application/functions/FunctionsExportData.php';
         $this->addCase($results, 'archivo_existe', is_file($ruta), 'no existe '.$ruta);
-        $this->addCase($results, 'clase_existe', class_exists('FunctionsExportExcel'), 'la clase no se autocarga');
-        $Export = new FunctionsExportExcel();
+        $this->addCase($results, 'clase_existe', class_exists('FunctionsExportData'), 'la clase no se autocarga');
+        $Export = new FunctionsExportData();
         $this->addCase($results, 'carga_true', $Export->loadPhpSpreadsheet() === true, 'loadPhpSpreadsheet debe devolver true');
         $this->addCase($results, 'carga_idempotente', $Export->loadPhpSpreadsheet() === true, 'segunda carga debe devolver true');
 
         $esperadas = ['MAX_ROWS' => 2500, 'MAX_COLS' => 60, 'MEMORY_LIMIT' => '256M', 'MAX_SECONDS' => 60, 'COL_WIDTH_MIN' => 8, 'COL_WIDTH_MAX' => 60];
-        $const = (new ReflectionClass('FunctionsExportExcel'))->getConstants();
+        $const = (new ReflectionClass('FunctionsExportData'))->getConstants();
         foreach ($esperadas as $nombre => $valor) {
             $this->addCase($results, 'constante_'.$nombre, ($const[$nombre] ?? null) === $valor, $nombre.' debe valer '.var_export($valor, true));
         }
-        $this->addCase($results, 'max_rows_igual_n_maxitems', FunctionsExportExcel::MAX_ROWS === ConfigAPP::APP['N_MaxItems'], 'MAX_ROWS debe coincidir con N_MaxItems');
+        $this->addCase($results, 'max_rows_igual_n_maxitems', FunctionsExportData::MAX_ROWS === ConfigAPP::APP['N_MaxItems'], 'MAX_ROWS debe coincidir con N_MaxItems');
 
         $fuente = is_file($ruta) ? (string) file_get_contents($ruta) : '';
         $this->addCase($results, 'sin_setCellValue_texto', !preg_match('/->setCellValue\(/', $fuente), 'solo se permite setCellValueExplicit');
@@ -93,7 +93,7 @@ class FunctionsExportExcelTesting extends ControllerBase {
      */
     public function extensionesTest(){
         $results = [];
-        $Export  = new FunctionsExportExcel();
+        $Export  = new FunctionsExportData();
         $faltan  = $Export->missingExtensions();
         $this->addCase($results, 'es_lista', is_array($faltan), 'debe devolver un array');
         $this->addCase($results, 'entorno_completo', $faltan === [], 'faltan extensiones: '.implode(',', $faltan));
@@ -105,7 +105,7 @@ class FunctionsExportExcelTesting extends ControllerBase {
      */
     public function nombreSaneadoTest(){
         $results = [];
-        $Export  = new FunctionsExportExcel();
+        $Export  = new FunctionsExportData();
         $n = $Export->sanitizeFileName('../x y.php');
         $this->addCase($results, 'nombre_saneado', $n === 'x_y_php', 'se obtuvo '.$n);
         $this->addCase($results, 'sin_separadores', !preg_match('#[/\\\\.\s]#', $Export->sanitizeFileName('a/b\\c.d e')), 'quedan separadores, puntos o espacios');
@@ -121,7 +121,7 @@ class FunctionsExportExcelTesting extends ControllerBase {
      */
     public function formulasTest(){
         $results = [];
-        $Export  = new FunctionsExportExcel();
+        $Export  = new FunctionsExportData();
         $casos = [
             'formula_igual' => '=1+1', 'formula_mas' => '+SUM(A1)', 'formula_menos' => '-2+3',
             'formula_arroba' => '@SUM(1)', 'formula_tab' => "\t=1", 'formula_cr' => "\r=1",
@@ -153,7 +153,7 @@ class FunctionsExportExcelTesting extends ControllerBase {
      */
     public function celdaLargaTest(){
         $results = [];
-        $Export  = new FunctionsExportExcel();
+        $Export  = new FunctionsExportData();
         [$t] = $Export->sanitizeText(str_repeat('á', 40000));
         $this->addCase($results, 'celda_larga_recortada', mb_strlen($t, 'UTF-8') === 32767, 'longitud '.mb_strlen($t, 'UTF-8'));
         [$book] = $this->construirYLeer([$this->hojaTexto([['a' => str_repeat('x', 40000)]])]);
@@ -240,11 +240,11 @@ class FunctionsExportExcelTesting extends ControllerBase {
         $results = [];
         $rows = [];
         for ($i = 1; $i <= 5000; $i++) { $rows[] = ['a' => 'fila '.$i]; }
-        [$book, $meta] = $this->construirYLeer([$this->hojaTexto($rows)], ['limit' => FunctionsExportExcel::MAX_ROWS]);
+        [$book, $meta] = $this->construirYLeer([$this->hojaTexto($rows)], ['limit' => FunctionsExportData::MAX_ROWS]);
         $ws = $book->getSheet(0);
-        $this->addCase($results, 'max_rows_acotado', FunctionsExportExcel::maxRows() >= FunctionsExportExcel::MAX_ROWS && FunctionsExportExcel::maxRows() <= FunctionsExportExcel::HARD_MAX_ROWS, 'maxRows() fuera de rango');
-        $this->addCase($results, 'recorta_a_2500', $ws->getHighestRow() === FunctionsExportExcel::MAX_ROWS + 1, 'filas: '.$ws->getHighestRow());
-        $this->addCase($results, 'meta_truncado', $meta['truncated'] === true && $meta['rows'] === FunctionsExportExcel::MAX_ROWS, 'meta: '.json_encode($meta));
+        $this->addCase($results, 'max_rows_acotado', FunctionsExportData::maxRows() >= FunctionsExportData::MAX_ROWS && FunctionsExportData::maxRows() <= FunctionsExportData::HARD_MAX_ROWS, 'maxRows() fuera de rango');
+        $this->addCase($results, 'recorta_a_2500', $ws->getHighestRow() === FunctionsExportData::MAX_ROWS + 1, 'filas: '.$ws->getHighestRow());
+        $this->addCase($results, 'meta_truncado', $meta['truncated'] === true && $meta['rows'] === FunctionsExportData::MAX_ROWS, 'meta: '.json_encode($meta));
         [$book, $meta] = $this->construirYLeer([$this->hojaTexto([['a' => 'x']])], ['truncated' => true, 'limit' => 100]);
         $this->addCase($results, 'truncado_declarado', $meta['truncated'] === true, 'la opcion truncated debe propagarse');
         [, $meta] = $this->construirYLeer([$this->hojaTexto(array_fill(0, 150, ['a' => 'x']))], ['limit' => 100]);
@@ -287,8 +287,8 @@ class FunctionsExportExcelTesting extends ControllerBase {
      */
     public function relecturaTest(){
         $results = [];
-        $Export = new FunctionsExportExcel();
-        $path = $Export->build([
+        $Export = new FunctionsExportData();
+        $path = $Export->buildExcel([
             $this->hojaTexto([['a' => 'x']], ['title' => 'Reservas/2026: [A]*?']),
             $this->hojaTexto([['a' => 'y']], ['title' => 'Reservas2026 A']),
             $this->hojaTexto([['a' => 'z']], ['title' => str_repeat('T', 50)]),
@@ -326,15 +326,15 @@ class FunctionsExportExcelTesting extends ControllerBase {
             @unlink($base.'.json');
         };
         try {
-            $A = new FunctionsExportExcel();
+            $A = new FunctionsExportData();
             $this->addCase($results, 'acquire_primera_ok', $A->acquire($uid) === '', 'la primera exportacion debe permitirse');
-            $B = new FunctionsExportExcel();
+            $B = new FunctionsExportData();
             $this->addCase($results, 'acquire_simultanea_bloqueada', stripos($B->acquire($uid), 'en curso') !== false, 'una segunda exportacion simultanea del mismo usuario debe rechazarse');
-            $C = new FunctionsExportExcel();
+            $C = new FunctionsExportData();
             $this->addCase($results, 'acquire_otro_usuario_libre', $C->acquire($uid2) === '', 'otro usuario no debe verse afectado');
             $C->release();
             $A->release();
-            $D = new FunctionsExportExcel();
+            $D = new FunctionsExportData();
             $this->addCase($results, 'acquire_tras_release_ok', $D->acquire($uid) === '', 'liberado el bloqueo debe permitirse otra');
             $D->release();
 
@@ -342,16 +342,16 @@ class FunctionsExportExcelTesting extends ControllerBase {
             $uid4 = $uid.'-sincommit';
             $sin = [];
             for ($i = 0; $i < 6; $i++) {
-                $X = new FunctionsExportExcel();
+                $X = new FunctionsExportData();
                 $sin[] = $X->acquire($uid4, 3, 60);
                 $X->release();
             }
             $this->addCase($results, 'acquire_sin_commit_no_gasta_cuota', $sin === array_fill(0, 6, ''), 'acquire+release sin commit (400/500) no debe consumir la ventana');
-            $X = new FunctionsExportExcel();
+            $X = new FunctionsExportData();
             $X->acquire($uid4, 3, 60);
             $X->release();
             $X->commit();
-            $Y = new FunctionsExportExcel();
+            $Y = new FunctionsExportData();
             $this->addCase($results, 'commit_tras_release_no_cuenta', $Y->acquire($uid4, 3, 60) === '', 'commit() tras release() no debe apuntar marca');
             $Y->release();
             $limpiar($uid4);
@@ -360,7 +360,7 @@ class FunctionsExportExcelTesting extends ControllerBase {
             $uid3 = $uid.'-ventana';
             $res = [];
             for ($i = 0; $i < 5; $i++) {
-                $X = new FunctionsExportExcel();
+                $X = new FunctionsExportData();
                 $res[] = $X->acquire($uid3, 3, 60);
                 if ($res[$i] === '') {
                     $X->commit();
@@ -372,20 +372,20 @@ class FunctionsExportExcelTesting extends ControllerBase {
             $this->addCase($results, 'acquire_ventana_rechaza_exceso', stripos($res[3], 'demasiadas') !== false && stripos($res[4], 'demasiadas') !== false, 'a partir de la 4a debe rechazarse (429)');
             $json = json_decode((string) @file_get_contents(rtrim(sys_get_temp_dir(), '/').'/xlsxguard_'.substr(hash('sha256', $uid3), 0, 24).'.json'), true);
             $this->addCase($results, 'commit_idempotente', is_array($json) && count($json) === 3, 'commit() repetido no debe contar dos veces (3 marcas esperadas)');
-            $Z = new FunctionsExportExcel();
-            $this->addCase($results, 'acquire_429_libera_bloqueo', stripos($Z->acquire($uid3, 3, 60), 'demasiadas') !== false && (new FunctionsExportExcel())->acquire($uid3.'-nolock') === '', 'el 429 no debe dejar bloqueo tomado ni afectar a otros');
+            $Z = new FunctionsExportData();
+            $this->addCase($results, 'acquire_429_libera_bloqueo', stripos($Z->acquire($uid3, 3, 60), 'demasiadas') !== false && (new FunctionsExportData())->acquire($uid3.'-nolock') === '', 'el 429 no debe dejar bloqueo tomado ni afectar a otros');
 
             // H-01: un .lock antiguo (>1 h) no se borra en la limpieza y la concurrencia sigue activa
             $uid5 = $uid.'-h01';
             $base5 = rtrim(sys_get_temp_dir(), '/').'/xlsxguard_'.substr(hash('sha256', $uid5), 0, 24);
-            $P = new FunctionsExportExcel();
+            $P = new FunctionsExportData();
             $this->addCase($results, 'h01_acquire_previo', $P->acquire($uid5) === '', 'primer acquire permitido');
             @touch($base5.'.lock', time() - 7200);
             @touch($base5.'.json', time() - 7200);
-            $rm = new ReflectionMethod('FunctionsExportExcel', 'cleanOldTemps');
-            $rm->invoke(new FunctionsExportExcel());
+            $rm = new ReflectionMethod('FunctionsExportData', 'cleanOldTemps');
+            $rm->invoke(new FunctionsExportData());
             $this->addCase($results, 'h01_cleanOldTemps_no_borra_lock', is_file($base5.'.lock') && is_file($base5.'.json'), 'cleanOldTemps no debe borrar xlsxguard_* antiguos');
-            $Q = new FunctionsExportExcel();
+            $Q = new FunctionsExportData();
             $this->addCase($results, 'h01_segundo_acquire_429_tras_limpieza', stripos($Q->acquire($uid5), 'en curso') !== false, 'tras la limpieza la concurrencia debe seguir bloqueando');
             $P->release();
             $limpiar($uid5);
@@ -398,20 +398,20 @@ class FunctionsExportExcelTesting extends ControllerBase {
     }
 
     /**
-     * Auditoria (Q11): `audit()` registra solo metadatos con AuditLogger y `download()` la pide con las filas reales.
+     * Auditoria (Q11): `audit()` registra solo metadatos con AuditLogger y `downloadExcel()` la pide con las filas reales.
      * Estatica: no se escribe en el log de auditoria real desde la suite.
      */
     public function auditoriaExportacionTest(){
         $results = [];
-        $src = (string) file_get_contents(dirname(__DIR__, 5).'/vendors/application/functions/FunctionsExportExcel.php');
-        $this->addCase($results, 'audit_metodo_publico', method_exists('FunctionsExportExcel', 'audit') && (new ReflectionMethod('FunctionsExportExcel', 'audit'))->isPublic(), 'audit() debe ser publico');
+        $src = (string) file_get_contents(dirname(__DIR__, 5).'/vendors/application/functions/FunctionsExportData.php');
+        $this->addCase($results, 'audit_metodo_publico', method_exists('FunctionsExportData', 'audit') && (new ReflectionMethod('FunctionsExportData', 'audit'))->isPublic(), 'audit() debe ser publico');
         $this->addCase($results, 'audit_usa_AuditLogger', str_contains($src, "AuditLogger::log(\n\t\t\t'export_excel'"), 'audit() debe registrar el evento export_excel con AuditLogger');
         $this->addCase($results, 'audit_solo_claves_de_filtros', str_contains($src, 'array_keys($filters)') && !str_contains($src, 'implode(\',\', $filters)'), 'solo deben registrarse las claves de los filtros, nunca sus valores');
         $this->addCase($results, 'audit_filas_y_truncado', str_contains($src, "' filas=' . (int) \$meta['rows']") && str_contains($src, "' truncado='"), 'debe registrar el numero de filas y el truncado');
-        $this->addCase($results, 'download_llama_commit', str_contains($src, '$this->commit();') && strpos($src, '$this->commit();') < strpos($src, '$this->build($sheets'), 'download() debe confirmar el limite (si el controlador no lo hizo) antes de generar');
-        $this->addCase($results, 'auditReject_publico', method_exists('FunctionsExportExcel', 'auditReject') && (new ReflectionMethod('FunctionsExportExcel', 'auditReject'))->isPublic(), 'auditReject() debe ser publico');
-        $E = new FunctionsExportExcel();
-        $rd = new ReflectionMethod('FunctionsExportExcel', 'rejectDetail');
+        $this->addCase($results, 'download_llama_commit', str_contains($src, '$this->commit();') && strpos($src, '$this->commit();') < strpos($src, '$this->buildExcel($sheets'), 'downloadExcel() debe confirmar el limite (si el controlador no lo hizo) antes de generar');
+        $this->addCase($results, 'auditReject_publico', method_exists('FunctionsExportData', 'auditReject') && (new ReflectionMethod('FunctionsExportData', 'auditReject'))->isPublic(), 'auditReject() debe ser publico');
+        $E = new FunctionsExportData();
+        $rd = new ReflectionMethod('FunctionsExportData', 'rejectDetail');
         $valor = 'SECRETO-12345';
         $det = $rd->invoke($E, 'ctrl', '../a/b?x=1<script>', 400, ['fecha' => $valor, 'idCliente' => $valor]);
         $this->addCase($results, 'auditReject_no_guarda_valores', !str_contains($det, $valor) && str_contains($det, 'filtros=fecha,idCliente') && str_contains($det, 'codigo=400'), 'solo claves de filtro y codigo: '.$det);
@@ -419,7 +419,7 @@ class FunctionsExportExcelTesting extends ControllerBase {
         $this->addCase($results, 'auditReject_lista_de_claves', str_contains($det2, 'filtros=fecha,idCliente') && str_contains($det2, 'ruta=/a/b'), $det2);
         $this->addCase($results, 'auditReject_ruta_saneada', (bool) preg_match('~ruta=[A-Za-z0-9_/-]* codigo~', $det), 'la ruta debe quedar en [A-Za-z0-9_/-]: '.$det);
         $this->addCase($results, 'auditReject_evento', str_contains($src, "AuditLogger::log('export_excel_rechazo'"), 'debe registrar el evento export_excel_rechazo');
-        $this->addCase($results, 'download_audita_antes_de_emitir', strpos($src, "\$options['audit']") !== false && strpos($src, "\$options['audit']") < strpos($src, "header('Content-Type: application/vnd.openxmlformats"), 'download() debe auditar antes de emitir el archivo');
+        $this->addCase($results, 'download_audita_antes_de_emitir', strpos($src, "\$options['audit']") !== false && strpos($src, "\$options['audit']") < strpos($src, "header('Content-Type: application/vnd.openxmlformats"), 'downloadExcel() debe auditar antes de emitir el archivo');
         return $results;
     }
 }

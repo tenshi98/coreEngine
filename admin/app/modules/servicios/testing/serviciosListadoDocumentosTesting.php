@@ -22,7 +22,7 @@
  *
  * El controlador reutiliza los permisos y la ruta `serviciosListado` ($this->controllerName)
  * y las vistas `serviciosListado-Resumen-Documentos-*`; cada escritura (Insert/Update/Delete)
- * abre y confirma transaccion y revierte con `failOperation()` ante el fallo de la Base.
+ * abre y confirma transaccion y revierte con `Base_transactionRollback()` y `Response::error()` 500 ante el fallo de la Base.
  * Es el sub-recurso del modulo que gestiona archivos con el prefijo `ServicioDoc`.
  *
  * @see skills/testing/SKILL.md
@@ -193,8 +193,8 @@ class serviciosListadoDocumentosTesting extends ControllerBase {
         } catch (Throwable $e) {
             return [];
         }
-        preg_match_all('/\"([^\"]+)\"/', $cadena, $matches);
-        return $matches[1] ?? [];
+        // RutaController() devuelve los controladores separados por coma
+        return array_values(array_filter(array_map('trim', explode(',', $cadena)), 'strlen'));
     }
 
     private function fuenteInstalador(): string{
@@ -213,6 +213,7 @@ class serviciosListadoDocumentosTesting extends ControllerBase {
                 'UserType'             => 2,
             ],
             'UserAccess'        => ['LevelAccess' => $nivel, 'RouteAccess' => self::RUTA_WEB],
+            'moreId'            => 'idCifradoPrueba',
             'Fnc_FormInputs'    => new UIFormInputs(),
             'Fnc_Codification'  => new FunctionsSecurityCodification(),
             'Fnc_DataDate'      => new FunctionsDataDate(),
@@ -378,7 +379,7 @@ class serviciosListadoDocumentosTesting extends ControllerBase {
         $this->addCase($results, 'getid_sin_archivo', !preg_match("/'data'\s*=>\s*'idDocumentos,idServicio,Nombre,NombreArchivo/", $codigo),
             'GetID() expone el nombre del archivo en el formulario de edicion');
         $this->addCase($results, 'consultas_limite', substr_count($codigo, "'limit'   => \$page['limit']") === 1 && str_contains($codigo, '$this->getPageParams()')
-            && str_contains($codigo, '$this->sliceMore(') && str_contains($codigo, "header('X-Has-More: ") && str_contains($codigo, "'-UpdateListRows.php'"),
+            && str_contains($codigo, '$this->sliceMore(') && str_contains($codigo, "header('X-Has-More: ") && str_contains($codigo, "'-Resumen-Documentos-UpdateListRows.php'"),
             'solo UpdateList() debe acotar las filas con la carga incremental (limit $page, getPageParams, sliceMore, X-Has-More y -UpdateListRows)');
         $this->addCase($results, 'sin_catalogos', substr_count($codigo, 'Base_GetList(') === 1,
             'los documentos no usan catalogos: solo UpdateList() lista con Base_GetList()');
@@ -396,7 +397,7 @@ class serviciosListadoDocumentosTesting extends ControllerBase {
      * Verifica `Insert`, `Update` y `Delete` SIN ejecutarlos: verbo HTTP, chequeo de datos,
      * campos obligatorios, delimitacion por idDocumentos y respuestas al cliente. El CRUD de
      * documentos envuelve cada escritura en transaccion (Begin/Commit) y revierte con
-     * `failOperation()` ante el fallo de la Base.
+     * `Base_transactionRollback()` y `Response::error()` 500 ante el fallo de la Base.
      *
      * @return array Resultado por caso
      */
@@ -489,11 +490,12 @@ class serviciosListadoDocumentosTesting extends ControllerBase {
             substr_count($codigo, 'Base_transactionCommit()') === 3,
             'Insert/Update/Delete deben confirmar la transaccion');
         $this->addCase($results, 'transaccion_rollback',
-            substr_count($codigo, 'Base_transactionRollback()') === 0,
-            'Insert/Update/Delete deben revertir la transaccion ante el fallo de la Base');
+            substr_count($codigo, 'Base_transactionRollback()') === 6,
+            'Insert/Update/Delete deben revertir la transaccion ante el fallo de la Base y de la confirmacion (6 rollback)');
         $this->addCase($results, 'transaccion_rollback_antes_de_error',
-            substr_count($codigo, 'failOperation(') === 3,
-            'cada punto de fallo de Base debe invocar failOperation');
+            substr_count($codigo, 'Base_transactionRollback();') === substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500,")
+            && substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500,") === 6,
+            'cada punto de fallo de Base debe revertir y responder 500 con Response::error()');
         $this->addCase($results, 'transaccion_commit_antes_de_exito',
             strpos($codigo, 'Base_transactionCommit()') < strpos($codigo, 'Response::success('),
             'la confirmacion debe ocurrir antes de responder con exito');
@@ -503,12 +505,12 @@ class serviciosListadoDocumentosTesting extends ControllerBase {
         /*====================================*/
         $this->addCase($results, 'respuesta_exito', substr_count($codigo, 'Response::success(') === 3,
             'se esperaban 3 Response::success() (Insert, Update y Delete)');
-        $this->addCase($results, 'respuesta_405', substr_count($codigo, "Response::error('Error en el Request Method', 405)") === 2,
-            'Update() y Delete() deben responder 405 ante un verbo incorrecto');
+        $this->addCase($results, 'respuesta_405', substr_count($codigo, "Response::error('Error en el Request Method', 405)") === 3,
+            'Insert(), Update() y Delete() deben responder 405 ante un verbo incorrecto');
         $this->addCase($results, 'respuesta_400', substr_count($codigo, "Response::error('Registro inválido', 400)") === 4,
             'los 4 metodos con ID cifrado deben responder 400 ante un ID invalido');
-        $this->addCase($results, 'respuesta_500', substr_count($codigo, 'failOperation(') === 3,
-            'se esperaban 3 puntos failOperation (Insert, Update y Delete)');
+        $this->addCase($results, 'respuesta_500', substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500,") === 6,
+            'se esperaban 6 respuestas 500 con Response::error() (escritura y confirmacion en Insert, Update y Delete)');
         $this->addCase($results, 'id_descifrado_vistas', substr_count($codigo, "encryptDecrypt('decrypt', \$params['id'])") === 4,
             'New/UpdateList/View/GetID deben descifrar $params[\'id\']');
         $this->addCase($results, 'id_valido_vistas', substr_count($codigo, "isValidDecrypted(") === 4,
@@ -558,10 +560,12 @@ class serviciosListadoDocumentosTesting extends ControllerBase {
             $this->addCase($results, 'ruta_handler_'.md5($clave), $disponible,
                 'la ruta '.$clave.' apunta a '.$ruta['handler'].' que no es un metodo publico de '.self::CONTROLADOR);
             /*====================================*/
-            // Nivel 2 (sub-recurso del resumen) y prefijo web
+            // Nivel 2 (sub-recurso del resumen; el detalle view, nivel 1) y prefijo web
             /*====================================*/
-            $this->addCase($results, 'ruta_nivel_'.md5($clave), $ruta['nivel'] === 2,
-                'la ruta '.$clave.' declara idLevelLimit '.$ruta['nivel'].' (esperado 2)');
+            // El detalle (view) es de solo lectura y se abre con nivel 1; el resto exige nivel 2
+            $nivelEsperado = str_contains($clave, '/documentos/view/@id') ? 1 : 2;
+            $this->addCase($results, 'ruta_nivel_'.md5($clave), $ruta['nivel'] === $nivelEsperado,
+                'la ruta '.$clave.' declara idLevelLimit '.$ruta['nivel'].' (esperado '.$nivelEsperado.')');
             $web = explode(' ', $clave, 2)[1] ?? '';
             $this->addCase($results, 'ruta_prefijo_'.md5($clave),
                 $web === self::RUTA_WEB_DOCUMENTOS || str_starts_with($web, self::RUTA_WEB_DOCUMENTOS.'/'),
@@ -953,167 +957,6 @@ class serviciosListadoDocumentosTesting extends ControllerBase {
             'el ID 0 debe rechazarse para tipo id');
         $this->addCase($results, 'id_valido_negativo', $this->isValidDecrypted(['success' => true, 'data' => '-5'], 'id') === false,
             'un ID negativo debe rechazarse para tipo id');
-
-        /************************************/
-        // Retorno los datos
-        return $results;
-
-    }
-
-    /******************************************************************************/
-    /*                                 SEGURIDAD                                  */
-    /******************************************************************************/
-    /**
-     * Revisa estaticamente las vistas de documentos y el controlador: rutas relativas, rutas
-     * absolutas, acceso a sesion, SQL embebido, cifrado de IDs y consultas preparadas.
-     *
-     * @return array Resultado por caso
-     */
-/******************************************************************************/
-    /*                                  VISTAS                                    */
-    /******************************************************************************/
-    /**     * Renderiza la vista `-List` con datos sinteticos y verifica la estructura,
-     * endpoints, formulario de busqueda, botones por nivel y matriz de permisos.
-     *
-     * @return array Resultado por caso
-     */
-    public function vistaListadoTest($f3){
-        $results = [];
-        $BASE    = (string)$f3->get('BASE');
-        if (trim($BASE) === '') {
-            $BASE = '/admin';
-        }
-
-        /*====================================*/
-        // Vista List propio del controlador
-        /*====================================*/
-        $rutaList = $this->rutaModulo('../views/'.self::CONTROLADOR.'-List.php');
-        $html = $this->renderizarVista($rutaList, $this->datosSinteticos(1), $BASE, $f3);
-
-        $this->addCase($results, 'listado_render', $html !== '', 'la vista List no produjo HTML');
-        $this->addCase($results, 'listado_contenedor', str_contains($html, 'id="listTableData"'),
-            'falta el contenedor de la tabla');
-        $this->addCase($results, 'listado_form_busqueda', str_contains($html, 'id="FormSearchData"'),
-            'no se dibuja el formulario de busqueda');
-        $this->addCase($results, 'listado_form_nuevo', str_contains($html, 'newFormModal'),
-            'no se dibuja el modal de alta');
-        $this->addCase($results, 'listado_titulo', str_contains($html, 'Servicios'),
-            'no se muestra el titulo de la tabla');
-        $this->addCase($results, 'listado_columnas', str_contains($html, '>Nombre<') && str_contains($html, '>Fecha<'),
-            'la tabla no declara las columnas Nombre y Fecha');
-        $this->addCase($results, 'listado_endpoint_ver', str_contains($html, '/view/'),
-            'falta el endpoint de detalle');
-        $this->addCase($results, 'listado_endpoint_editar', str_contains($html, '/getID/'),
-            'falta el endpoint del formulario de edicion');
-        $this->addCase($results, 'listado_endpoint_actualizar', str_contains($html, '/updateList'),
-            'falta el endpoint de refresco de la tabla');
-        $this->addCase($results, 'listado_endpoint_buscar',
-            str_contains($html, '/search') && str_contains($html, "'POST'"),
-            'el formulario de busqueda no apunta a /search con POST');
-        $this->addCase($results, 'listado_sin_resumen', !str_contains($html, '/resumen/'),
-            'un catalogo sin resumen no debe enlazar /resumen/');
-        $this->addCase($results, 'listado_sin_crear_nivel1', !str_contains($html, 'Crear Nuevo</button>'),
-            'con nivel 1 el listado no ofrece crear registros');
-        $this->addCase($results, 'listado_sin_editar_nivel1', !str_contains($html, 'bi-pencil-square'),
-            'con nivel 1 el listado no ofrece editar registros');
-        $this->addCase($results, 'listado_sin_borrar_nivel1', !str_contains($html, 'bi-trash'),
-            'con nivel 1 el listado no ofrece borrar registros');
-
-        /*====================================*/
-        // El boton "Crear Nuevo" exige nivel >= 3 (segundo render)
-        /*====================================*/
-        $htmlNivel3 = $this->renderizarVista($rutaList, $this->datosSinteticos(3), $BASE, $f3);
-        $this->addCase($results, 'listado_crear_nivel3', str_contains($htmlNivel3, 'Crear Nuevo</button>'),
-            'con nivel 3 el listado no ofrece crear registros');
-
-        /*====================================*/
-        // Matriz de permisos de las acciones por fila
-        /*====================================*/
-        $rutaUpdateList = $this->rutaModulo('../views/'.self::CONTROLADOR.'-UpdateList.php');
-        $matriz = [
-            1 => ['ver' => true,  'editar' => false, 'borrar' => false],
-            2 => ['ver' => true,  'editar' => true,  'borrar' => false],
-            3 => ['ver' => true,  'editar' => true,  'borrar' => false],
-            4 => ['ver' => true,  'editar' => true,  'borrar' => true],
-        ];
-        foreach ($matriz as $nivel => $esperado) {
-            $dataFila = $this->datosSinteticos($nivel);
-            $htmlFila = $this->renderizarVista($rutaUpdateList, $dataFila, $BASE, $f3);
-            $this->addCase($results, 'filas_render_nivel'.$nivel, $htmlFila !== '',
-                'UpdateList no produjo HTML con nivel '.$nivel);
-            $this->addCase($results, 'filas_ver_nivel'.$nivel,
-                $esperado['ver'] === str_contains($htmlFila, 'bi-eye'),
-                'nivel '.$nivel.' no ofrece ver el registro');
-            $this->addCase($results, 'filas_editar_nivel'.$nivel,
-                $esperado['editar'] === str_contains($htmlFila, 'bi-pencil-square'),
-                'nivel '.$nivel.' no ofrece editar el registro');
-            $this->addCase($results, 'filas_borrar_nivel'.$nivel,
-                $esperado['borrar'] === str_contains($htmlFila, 'bi-trash'),
-                'nivel '.$nivel.' no ofrece borrar el registro');
-        }
-
-        /************************************/
-        // Retorno los datos
-        return $results;
-
-    }
-
-    /******************************************************************************/
-    /*                                  VISTAS                                    */
-    /******************************************************************************/
-    public function seguridadVistasTest(){
-
-        $results = [];
-
-        /*====================================*/
-        // Vistas involucradas
-        /*====================================*/
-        $arrVistas = glob($this->rutaModulo('../views/'.self::VISTA_BASE.'-*.php')) ?: [];
-        $this->addCase($results, 'hay_vistas', count($arrVistas) === 5,
-            'se esperaban 5 vistas (incluye -UpdateListRows) de documentos y se encontraron '.count($arrVistas));
-
-        foreach ($arrVistas as $ruta) {
-            $nombre = basename($ruta);
-            $codigo = $this->codigoFuente($ruta);
-
-            $this->addCase($results, 'vista_sin_retroceso_'.$nombre, !preg_match('#(?:\.\./|\.\.\\\\)#', $codigo),
-                $nombre.' construye rutas con retroceso');
-            $this->addCase($results, 'vista_sin_ruta_absoluta_'.$nombre,
-                !preg_match('#(?:/var/www|/home/|[A-Za-z]:\\\\)#', $codigo),
-                $nombre.' fija una ruta absoluta del servidor');
-            $this->addCase($results, 'vista_sin_sesion_'.$nombre, !str_contains($codigo, '$_SESSION'),
-                $nombre.' accede a la sesion de forma directa');
-            $this->addCase($results, 'vista_sin_sql_'.$nombre,
-                !preg_match('/\b(SELECT|INSERT|UPDATE|DELETE)\s+\w+\s+FROM\b/i', $codigo),
-                $nombre.' contiene una consulta SQL embebida');
-        }
-
-        /*====================================*/
-        // Escape y cifrado en la tabla
-        /*====================================*/
-        $tabla = $this->codigoFuente($this->rutaModulo('../views/'.self::VISTA_BASE.'-UpdateList.php'))."\n".$this->codigoFuente($this->rutaModulo('../views/'.self::VISTA_BASE.'-UpdateListRows.php'));
-        $this->addCase($results, 'tabla_escape_etiqueta', str_contains($tabla, 'addslashes('),
-            'UpdateList no escapa la etiqueta que viaja al JavaScript');
-        $this->addCase($results, 'tabla_id_cifrado', str_contains($tabla, "encryptDecrypt('encrypt', \$crud['idDocumentos'])"),
-            'UpdateList no cifra idDocumentos en las acciones');
-        $this->addCase($results, 'tabla_fecha_estandar', str_contains($tabla, 'fechaEstandar('),
-            'UpdateList no formatea el vencimiento con fechaEstandar()');
-        $view = $this->codigoFuente($this->rutaModulo('../views/'.self::VISTA_BASE.'-View.php'));
-        $this->addCase($results, 'view_vista_previa_widget', str_contains($view, "previewDocs(\$BASE, 'upload', \$data['rowData']['NombreArchivo'])"),
-            'View debe delegar la vista previa en previewDocs() con la carpeta upload');
-        $this->addCase($results, 'view_sin_enlace_directo_php', !preg_match('/href=["\'][^"\']*\.php/i', $view),
-            'View enlaza directamente a un archivo PHP');
-
-        /*====================================*/
-        // Controlador: SQL preparado y sin concatenacion de entrada
-        /*====================================*/
-        $controlador = $this->fuenteControlador();
-        $this->addCase($results, 'controlador_sin_concat_sql', !preg_match('/\.\s*\$_(POST|GET|REQUEST)/', $controlador),
-            'el controlador concatena superglobales en una cadena SQL');
-        $this->addCase($results, 'controlador_parametros_preparados', preg_match_all("/'params'\s*=>/", $controlador) === 4,
-            'las 4 consultas deben declarar la clave params (consultas preparadas)');
-        $this->addCase($results, 'controlador_sin_get', !str_contains($controlador, '$_GET') && !str_contains($controlador, '$_REQUEST'),
-            'el controlador lee $_GET/$_REQUEST; solo debe usar $_POST y parametros de ruta cifrados');
 
         /************************************/
         // Retorno los datos

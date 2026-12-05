@@ -325,10 +325,10 @@ class gestionDocumentosPagosTesting extends ControllerBase {
             $this->addCase($results, 'vista_existe_'.$metodo, is_file($this->rutaModulo('../views/'.self::VISTA_BASE.'-'.$sufijo.'.php')),
                 'no existe el archivo de la vista '.self::VISTA_BASE.'-'.$sufijo);
         }
-        $this->addCase($results, 'tipoview_modal', substr_count($codigo, 'showVista(2,') === 3,
-            'las tres vistas deben servirse como modal/parcial con showVista(2,)');
-        $this->addCase($results, 'rutavista_resuelta', substr_count($codigo, 'returnRutaVista(__DIR__') === 3,
-            'las vistas no resuelven su ruta con returnRutaVista()');
+        $this->addCase($results, 'tipoview_modal', substr_count($codigo, 'showVista(2,') === 4,
+            'se esperaban 4 showVista(2,) (New, UpdateList con fragmento de filas, UpdateList con tabla completa y GetID)');
+        $this->addCase($results, 'rutavista_resuelta', substr_count($codigo, 'returnRutaVista(__DIR__') === 4,
+            'se esperaban 4 returnRutaVista(__DIR__) (una por cada showVista) y las vistas no resuelven su ruta con returnRutaVista()');
         $this->addCase($results, 'errores_showerror', substr_count($codigo, 'showError(2, $f3, $result)') === 3,
             'las vistas no manejan el fallo de consulta con showError()');
         $this->addCase($results, 'fallback_mergeresponses', substr_count($codigo, 'mergeResponses(') === 3,
@@ -410,8 +410,8 @@ class gestionDocumentosPagosTesting extends ControllerBase {
         /*====================================*/
         // Tabla, chequeos y campos
         /*====================================*/
-        $this->addCase($results, 'tabla_pagos', preg_match_all("/'table'\s*=>\s*'facturacion_listado_pagos'/", $codigo) === 6,
-            'se esperaban 6 usos de facturacion_listado_pagos');
+        $this->addCase($results, 'tabla_pagos', preg_match_all("/'table'\s*=>\s*'facturacion_listado_pagos'/", $codigo) === 7,
+            'se esperaban 7 usos de facturacion_listado_pagos (vistas, lectura de pago, Update, Delete, estado de pago, anti-duplicado e insertPago)');
         $this->addCase($results, 'datacheck_1_en_escritura', substr_count($codigo, '$this->dataCheck_1(') === 2,
             'Update() e insertPago() deben validar el pago con dataCheck_1');
         $this->addCase($results, 'datacheck_2_en_estado', substr_count($codigo, '$this->dataCheck_2($arrTareas)') === 1,
@@ -494,34 +494,73 @@ class gestionDocumentosPagosTesting extends ControllerBase {
             'se esperaban 3 aperturas de transaccion (Update, Delete e insertPago)');
         $this->addCase($results, 'transaccion_commit', substr_count($codigo, 'Base_transactionCommit(') === 3,
             'se esperaban 3 confirmaciones de transaccion');
-        $this->addCase($results, 'transaccion_rollback', substr_count($codigo, 'Base_transactionRollback(') === 10,
-            'quedan 10 rollback (C y lock FOR UPDATE intactos); A/B migrados a failOperation');
-        $this->addCase($results, 'insertpago_transaccion_condicional', substr_count($codigo, 'if($NewDBConn === null){') === 3,
-            'insertPago() debe abrir, revertir (lock FOR UPDATE) y cerrar transaccion solo si no recibe una conexion externa');
+        $this->addCase($results, 'transaccion_rollback', substr_count($codigo, 'Base_transactionRollback(') === 19,
+            'se esperaban 19 Base_transactionRollback( explicitos (Update 6 y Delete 4 sin argumentos; insertPago 9 sobre $DBConn: lock, saldo, monto numerico, sobrepago, anti-duplicado 2, insert, updatePago y commit)');
+        $this->addCase($results, 'transaccion_rollback_http', substr_count($codigo, 'Base_transactionRollback()') === 10,
+            'se esperaban 10 Base_transactionRollback() sin argumentos en las rutas HTTP (Update 6 y Delete 4)');
+        $this->addCase($results, 'transaccion_rollback_insertpago', substr_count($codigo, "Base_transactionRollback(['newBDConn' => \$DBConn])") === 9,
+            'insertPago() debe revertir sobre la conexion $DBConn en cada una de sus 9 salidas de fallo');
+        $this->addCase($results, 'insertpago_transaccion_condicional', substr_count($codigo, 'if($NewDBConn === null){') === 2,
+            'insertPago() debe abrir y cerrar (commit) la transaccion solo si no recibe una conexion externa (2 condicionales)');
         $this->addCase($results, 'recalculo_revisa_codigo', substr_count($codigo, "\$ResponseUp['code'] != 200") === 3
             && substr_count($codigo, "\$ResponsePago['code'] != 200") === 1,
             'se debe revertir si updatePago() no responde 200');
+
+        /*====================================*/
+        // Anti-duplicado de pago en insertPago() (ADR-0034, capa B)
+        /*====================================*/
+        $iniInsPago = strpos($codigo, 'public function insertPago(');
+        $finInsPago = strpos($codigo, 'private function dataCheck_1(');
+        $cuerpoIns  = ($iniInsPago !== false && $finInsPago !== false && $finInsPago > $iniInsPago) ? substr($codigo, $iniInsPago, $finInsPago - $iniInsPago) : '';
+        $posLock    = strpos($cuerpoIns, 'lockRowsForUpdate(');
+        $posDup     = strpos($cuerpoIns, 'Anti-duplicado (ADR-0034');
+        $posInsert  = strpos($cuerpoIns, '$this->Base_insert(');
+        $this->addCase($results, 'antiduplicado_bloque_existe',
+            $cuerpoIns !== '' && $posDup !== false
+            && str_contains($cuerpoIns, "'where'   => 'idFacturacion = ? AND idDocumentoPago = ? AND N_Doc = ?'")
+            && str_contains($cuerpoIns, "trim((string)\$Data['N_Doc']) !== ''"),
+            'insertPago() debe declarar el bloque Anti-duplicado que busca el mismo documento, medio de pago y N_Doc (solo con referencia informada)');
+        $this->addCase($results, 'antiduplicado_lock_previo',
+            substr_count($cuerpoIns, 'lockRowsForUpdate(') === 1 && substr_count($codigo, 'lockRowsForUpdate(') === 2
+            && $posLock !== false && $posDup !== false && $posInsert !== false
+            && $posLock < $posDup && $posDup < $posInsert,
+            'insertPago() debe bloquear la fila madre con lockRowsForUpdate() antes de la comprobacion de duplicado y esta antes de Base_insert()');
+        $this->addCase($results, 'antiduplicado_responde_409',
+            substr_count($codigo, "'code' => 409") === 1
+            && str_contains($cuerpoIns, "return ['code' => 409, 'message' => 'Ya existe un pago con la misma referencia para este documento']"),
+            'insertPago() debe devolver code 409 cuando ya existe un pago con la misma referencia');
+        $this->addCase($results, 'antiduplicado_409_con_rollback',
+            preg_match("/Base_transactionRollback\(\['newBDConn' => \\\$DBConn\]\);(?:(?!Base_transactionRollback)[\s\S]){0,200}?return \['code' => 409/", $cuerpoIns) === 1,
+            'insertPago() debe revertir la transaccion sobre $DBConn justo antes de devolver el 409');
+        $this->addCase($results, 'antiduplicado_consulta_con_conexion',
+            substr_count($cuerpoIns, "\$xParams = ['query' => \$query, 'newBDConn' => \$DBConn];") === 2,
+            'las consultas de saldo y de duplicado deben ejecutarse sobre la conexion de la transaccion ($DBConn)');
 
         /*====================================*/
         // Respuestas al cliente
         /*====================================*/
         $this->addCase($results, 'respuesta_exito', substr_count($codigo, 'Response::success(') === 3,
             'se esperaban 3 Response::success() (Insert, Update y Delete)');
-        $this->addCase($results, 'respuesta_405', substr_count($codigo, "Response::error('Error en el Request Method', 405)") === 2,
-            'Update() y Delete() deben responder 405 ante un verbo incorrecto');
+        $this->addCase($results, 'respuesta_405', substr_count($codigo, "Response::error('Error en el Request Method', 405)") === 3,
+            'Insert(), Update() y Delete() deben responder 405 ante un verbo incorrecto');
         $this->addCase($results, 'respuesta_400', substr_count($codigo, "Response::error('Registro inválido', 400)") === 4,
             'New, UpdateList, GetID y Delete deben responder 400 ante un ID invalido');
-        $this->addCase($results, 'respuesta_500', substr_count($codigo, 'failOperation(') === 4,
-            'se esperaban 4 puntos failOperation en las rutas HTTP (Insert, Update x2 y Delete)');
+        $this->addCase($results, 'respuesta_500', substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500, ") === 6,
+            'se esperaban 6 respuestas 500 controladas tras rollback en las rutas HTTP (Update 3 y Delete 3)');
+        $this->addCase($results, 'respuesta_400_validacion', substr_count($codigo, "Response::error('Datos inválidos', 400, ") === 4,
+            'se esperaban 4 respuestas 400 con el detalle de validacion (Update 2 y Delete 2) previas al 500 de base de datos');
+        $this->addCase($results, 'insert_propaga_codigo_insertpago',
+            str_contains($codigo, "Response::error(\$ResponseUp['message'], \$ResponseUp['code'], \$ResponseUp['error'] ?? '')"),
+            'Insert() debe propagar el codigo y mensaje devueltos por insertPago() (incluido el 409 de duplicado)');
         // Update(): si falla la lectura previa del documento debe responder error HTTP, no devolver un array
         $iniUpdate  = strpos($codigo, 'public function Update(');
         $finUpdate  = strpos($codigo, 'public function Delete(');
         $cuerpoUpd  = ($iniUpdate !== false && $finUpdate !== false && $finUpdate > $iniUpdate) ? substr($codigo, $iniUpdate, $finUpdate - $iniUpdate) : '';
         $this->addCase($results, 'update_lectura_previa_responde_error',
             $cuerpoUpd !== ''
-            && substr_count($cuerpoUpd, "failOperation(\$rowData)") === 1
+            && preg_match("/\\\$rowData\['status'\] === false\) \{\s*(?:\/\/[^\n]*\s*)*\\\$this->Base_transactionRollback\(\);[\s\S]*?Response::error\('Error al operar con la Base de Datos', 500, \\\$rowData\['error'\] \?\? ''\)/", $cuerpoUpd) === 1
             && !str_contains($cuerpoUpd, 'return ['),
-            'Update() debe responder failOperation (500) si falla la lectura previa y no devolver un array');
+            'Update() debe revertir y responder Response::error 500 si falla la lectura previa y no devolver un array');
         $this->addCase($results, 'id_descifrado_vistas', substr_count($codigo, "encryptDecrypt('decrypt', \$params['id'])") === 3,
             'New, UpdateList y GetID deben descifrar $params[\'id\']');
         $this->addCase($results, 'id_valido_total', substr_count($codigo, 'isValidDecrypted(') === 4,
@@ -609,7 +648,7 @@ class gestionDocumentosPagosTesting extends ControllerBase {
         // Desinstalacion: el sub-recurso debe estar en RutaController()
         /*====================================*/
         $instalador = $this->codigoFuente($this->rutaModulo('../installer/gestionDocumentosInstaller.php'));
-        $this->addCase($results, 'instalador_desinstala_subrecurso', str_contains($instalador, "\$RutaController .= ',\"gestionDocumentosPagos\"'"),
+        $this->addCase($results, 'instalador_desinstala_subrecurso', str_contains($instalador, "\$RutaController .= ',gestionDocumentosPagos';"),
             'RutaController() no lista gestionDocumentosPagos y dejaria rutas huerfanas al desinstalar');
 
         /************************************/
@@ -938,8 +977,8 @@ class gestionDocumentosPagosTesting extends ControllerBase {
         // Vistas involucradas
         /*====================================*/
         $arrVistas = glob($this->rutaModulo('../views/'.self::VISTA_BASE.'-*.php')) ?: [];
-        $this->addCase($results, 'hay_vistas', count($arrVistas) === 3,
-            'se esperaban 3 vistas de pagos y se encontraron '.count($arrVistas));
+        $this->addCase($results, 'hay_vistas', count($arrVistas) === 4,
+            'se esperaban 4 vistas de pagos (formNew, formEdit, UpdateList y UpdateListRows) y se encontraron '.count($arrVistas));
         foreach ($arrVistas as $ruta) {
             $nombre = basename($ruta);
             $codigo = $this->codigoFuente($ruta);
@@ -982,8 +1021,8 @@ class gestionDocumentosPagosTesting extends ControllerBase {
         $this->addCase($results, 'subselects_con_cast_entero',
             substr_count($controlador, "WHERE idFacturacion='.(int)") === 3 && substr_count($controlador, "AND idPago!='.(int)\$_POST['idPago']") === 1,
             'los 3 subselects de MontoPagado deben forzar a entero idFacturacion e idPago antes de interpolarlos');
-        $this->addCase($results, 'controlador_parametros_preparados', preg_match_all("/'params'\s*=>/", $controlador) === 10,
-            'las 10 consultas con filtro deben declarar la clave params (consultas preparadas)');
+        $this->addCase($results, 'controlador_parametros_preparados', preg_match_all("/'params'\s*=>/", $controlador) === 11,
+            'las 11 consultas con filtro deben declarar la clave params (consultas preparadas)');
         $this->addCase($results, 'controlador_sin_get', !str_contains($controlador, '$_GET') && !str_contains($controlador, '$_REQUEST'),
             'el controlador lee $_GET/$_REQUEST; solo debe usar $_POST y parametros de ruta cifrados');
 

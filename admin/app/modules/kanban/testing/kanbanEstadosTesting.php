@@ -300,7 +300,7 @@ class kanbanEstadosTesting extends ControllerBase {
         $this->addCase($results, 'getid_maneja_fallo',
             substr_count($codigo, 'showError(2, $f3, $result)') === 1
             && str_contains($codigo, 'mergeResponses([$rowData,$arrColores,$arrCierre])')
-            && str_contains($codigo, "if(\$rowData['status'] && \$arrColores['status'] && \$arrCierre['status'])"),
+            && str_contains($codigo, "if(\$rowData['status'] === true && \$arrColores['status'] === true && \$arrCierre['status'] === true)"),
             'GetID() debe comprobar el status de las tres consultas y usar showError(2)/mergeResponses()');
 
         /*====================================*/
@@ -347,7 +347,7 @@ class kanbanEstadosTesting extends ControllerBase {
     /**
      * Verifica `Insert`, `Update` y `Delete` SIN ejecutarlos: verbo HTTP, chequeo de datos,
      * campos obligatorios y unicos, delimitacion por idKanbanEstado y respuestas al cliente.
-     * El CRUD envuelve cada escritura en una transaccion Base_transactionBegin/Commit; los fallos pasan a failOperation.
+     * El CRUD envuelve cada escritura en una transaccion Base_transactionBegin/Commit; los fallos revierten con Base_transactionRollback() y responden 500 con Response::error().
      *
      * @return array Resultado por caso
      */
@@ -424,11 +424,12 @@ class kanbanEstadosTesting extends ControllerBase {
             substr_count($codigo, 'Base_transactionCommit()') === 3,
             'Insert/Update/Delete deben confirmar la transaccion');
         $this->addCase($results, 'transaccion_rollback',
-            substr_count($codigo, 'Base_transactionRollback()') === 0,
-            'Insert/Update/Delete deben revertir la transaccion ante el fallo de la Base');
+            substr_count($codigo, 'Base_transactionRollback()') === 6,
+            'Insert/Update/Delete deben revertir la transaccion ante el fallo de la Base y de la confirmacion (6 rollback)');
         $this->addCase($results, 'transaccion_rollback_antes_de_error',
-            substr_count($codigo, 'failOperation(') >= 3,
-            'cada punto de fallo de Base debe invocar failOperation');
+            substr_count($codigo, 'Base_transactionRollback();') === substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500,")
+            && substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500,") === 6,
+            'cada punto de fallo de Base debe revertir y responder 500 con Response::error()');
         $this->addCase($results, 'transaccion_commit_antes_de_exito',
             strpos($codigo, 'Base_transactionCommit()') < strpos($codigo, 'Response::success('),
             'la confirmacion debe ocurrir antes de responder con exito');
@@ -438,13 +439,20 @@ class kanbanEstadosTesting extends ControllerBase {
         /*====================================*/
         $this->addCase($results, 'respuesta_exito', substr_count($codigo, 'Response::success(') === 3,
             'se esperaban 3 Response::success() (Insert, Update y Delete)');
-        $this->addCase($results, 'respuesta_405', substr_count($codigo, "Response::error('Error en el Request Method', 405)") === 3,
-            'Insert(), Update() y Delete() deben responder 405 ante un verbo incorrecto');
+        // Se evalua por metodo: Insert() repite hoy su guarda de verbo (dos veces), lo que no cambia el contrato
+        $conMetodo405 = 0;
+        foreach (preg_split('/\n    public function /', $codigo) as $parte) {
+            if (preg_match('/^(Insert|Update|Delete)\(/', $parte) && str_contains($parte, "Response::error('Error en el Request Method', 405)")) {
+                $conMetodo405++;
+            }
+        }
+        $this->addCase($results, 'respuesta_405', $conMetodo405 === 3,
+            'Insert(), Update() y Delete() deben responder 405 ante un verbo incorrecto (cada uno: '.$conMetodo405.' de 3)');
         $this->addCase($results, 'insert_verbo_post',
             strpos($codigo, "REQUEST_METHOD'] !== 'POST'") !== false && strpos($codigo, "REQUEST_METHOD'] !== 'POST'") < strpos($codigo, '$this->Base_insert('),
             'Insert() debe validar el verbo HTTP POST antes de escribir');
-        $this->addCase($results, 'respuesta_500', substr_count($codigo, 'failOperation(') === 3,
-            'se esperaban 3 puntos failOperation (Insert, Update y Delete)');
+        $this->addCase($results, 'respuesta_500', substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500,") === 6,
+            'se esperaban 6 respuestas 500 con Response::error() (escritura y confirmacion en Insert, Update y Delete)');
 
         /************************************/
         // Retorno los datos
@@ -512,7 +520,7 @@ class kanbanEstadosTesting extends ControllerBase {
         $instalador = $this->codigoFuente($this->rutaModulo('../installer/'.self::INSTALADOR.'.php'));
         $this->addCase($results, 'instalador_sin_permiso_propio', !preg_match("/'RutaController'\s*=>\s*'kanbanEstados'/", $instalador),
             'kanbanEstados declara un permiso propio: debe colgar del permiso de kanbanTareas');
-        $this->addCase($results, 'instalador_desinstala_estados', str_contains($instalador, '"kanbanEstados"'),
+        $this->addCase($results, 'instalador_desinstala_estados', (bool)preg_match("/\\\$RutaController\\s*\\.?=\\s*'[,]?kanbanEstados'/", $instalador),
             'RutaController() no lista kanbanEstados y dejaria rutas huerfanas al desinstalar');
         // La tabla creada por el instalador debe tener las columnas que escribe el controlador
         $this->addCase($results, 'instalador_tabla_estados',

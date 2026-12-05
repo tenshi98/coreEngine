@@ -342,10 +342,10 @@ class gestionDocumentosProductosTesting extends ControllerBase {
             $this->addCase($results, 'vista_existe_'.$metodo, is_file($this->rutaModulo('../views/'.self::VISTA_BASE.'-'.$sufijo.'.php')),
                 'no existe el archivo de la vista '.self::VISTA_BASE.'-'.$sufijo);
         }
-        $this->addCase($results, 'tipoview_modal', substr_count($codigo, 'showVista(2,') === 3,
-            'las tres vistas deben servirse como modal/parcial con showVista(2,)');
-        $this->addCase($results, 'rutavista_resuelta', substr_count($codigo, 'returnRutaVista(__DIR__') === 3,
-            'las vistas no resuelven su ruta con returnRutaVista()');
+        $this->addCase($results, 'tipoview_modal', substr_count($codigo, 'showVista(2,') === 4,
+            'se esperaban 4 showVista(2,) (New, UpdateList con fragmento de filas, UpdateList con tabla completa y GetID)');
+        $this->addCase($results, 'rutavista_resuelta', substr_count($codigo, 'returnRutaVista(__DIR__') === 4,
+            'se esperaban 4 returnRutaVista(__DIR__) (una por cada showVista) y las vistas no resuelven su ruta con returnRutaVista()');
         $this->addCase($results, 'errores_showerror', substr_count($codigo, 'showError(2, $f3, $result)') === 3,
             'las vistas no manejan el fallo de consulta con showError()');
         $this->addCase($results, 'fallback_mergeresponses', substr_count($codigo, 'mergeResponses(') === 3,
@@ -363,7 +363,7 @@ class gestionDocumentosProductosTesting extends ControllerBase {
         $this->addCase($results, 'new_bodegas_activas', str_contains($codigo, "'where'   => \$X_where") && str_contains($codigo, "'bodegas_listado.idEstado = ?'"),
             'New() no lista las bodegas activas');
         $this->addCase($results, 'new_bodegas_por_permiso_usuario',
-            str_contains($codigo, "\$arrUserData[\"usuariosPermisosBodegas\"]==2 && \$arrUserData['UserType'] != 1")
+            str_contains($codigo, "\$arrUserData[\"usuariosPermisosBodegas\"] === 2 && \$arrUserData['UserType'] != 1")
             && str_contains($codigo, 'bodegas_listado_permisos_usuarios.idUsuario = ?') && str_contains($codigo, "[1, \$arrUserData['UserID']]"),
             'New() debe limitar las bodegas a las del usuario cuando usuariosPermisosBodegas esta activo y no es administrador');
         $this->addCase($results, 'new_productos_activos',
@@ -438,8 +438,8 @@ class gestionDocumentosProductosTesting extends ControllerBase {
             'Insert, Update y Delete deben propagar el codigo y mensaje de la logica de negocio');
         $this->addCase($results, 'respuesta_exito', substr_count($codigo, "Response::success(\$Response['data']['data'])") === 3,
             'se esperaban 3 Response::success() (Insert, Update y Delete)');
-        $this->addCase($results, 'respuesta_405', substr_count($codigo, "Response::error('Error en el Request Method', 405)") === 2,
-            'Update() y Delete() deben responder 405 ante un verbo incorrecto');
+        $this->addCase($results, 'respuesta_405', substr_count($codigo, "Response::error('Error en el Request Method', 405)") === 3,
+            'Insert(), Update() y Delete() deben responder 405 ante un verbo incorrecto');
 
         /*====================================*/
         // Tabla, chequeo de datos y campos
@@ -479,8 +479,8 @@ class gestionDocumentosProductosTesting extends ControllerBase {
             'se esperaban 3 aperturas de transaccion (Insert, Update y Delete)');
         $this->addCase($results, 'transaccion_commit', substr_count($codigo, 'Base_transactionCommit(') === 3,
             'se esperaban 3 confirmaciones de transaccion');
-        $this->addCase($results, 'transaccion_rollback', substr_count($codigo, 'Base_transactionRollback(') === 14,
-            'se esperaban 14 rollback (uno por cada paso que puede fallar)');
+        $this->addCase($results, 'transaccion_rollback', substr_count($codigo, 'Base_transactionRollback(') === 17,
+            'se esperaban 17 rollback explicitos (InsertProds 5, UpdateProds 5 y DeleteProds 7: uno por cada paso que puede fallar)');
         // Con bodega activa, el movimiento de bodega se comprueba antes de usarlo (Insert, Update y Delete)
         $this->addCase($results, 'movimiento_bodega_comprobado',
             substr_count($codigo, "if (\$rowMovimiento['status'] !== true || empty(\$rowMovimiento['data'])) {") === 3
@@ -497,7 +497,7 @@ class gestionDocumentosProductosTesting extends ControllerBase {
         /*====================================*/
         // Movimiento de bodega: solo con la marca gestionDocumentosUsoBodega
         /*====================================*/
-        $this->addCase($results, 'bodega_solo_con_marca', substr_count($codigo, '$arrUserData["gestionDocumentosUsoBodega"]==2') === 3,
+        $this->addCase($results, 'bodega_solo_con_marca', substr_count($codigo, '$arrUserData["gestionDocumentosUsoBodega"] === 2') === 3,
             'los movimientos de bodega deben ejecutarse solo con gestionDocumentosUsoBodega activa en Insert, Update y Delete');
         $this->addCase($results, 'bodega_movimientos',
             str_contains($codigo, '->insertMov($PostMovProd, $this->getDBConn())') && str_contains($codigo, '->updateMov($PostMovProd, $this->getDBConn())')
@@ -609,7 +609,7 @@ class gestionDocumentosProductosTesting extends ControllerBase {
         // Desinstalacion: el sub-recurso debe estar en RutaController()
         /*====================================*/
         $instalador = $this->codigoFuente($this->rutaModulo('../installer/gestionDocumentosInstaller.php'));
-        $this->addCase($results, 'instalador_desinstala_subrecurso', str_contains($instalador, "\$RutaController .= ',\"gestionDocumentosProductos\"'"),
+        $this->addCase($results, 'instalador_desinstala_subrecurso', str_contains($instalador, "\$RutaController .= ',gestionDocumentosProductos';"),
             'RutaController() no lista gestionDocumentosProductos y dejaria rutas huerfanas al desinstalar');
 
         /************************************/
@@ -952,8 +952,8 @@ class gestionDocumentosProductosTesting extends ControllerBase {
         // Vistas involucradas
         /*====================================*/
         $arrVistas = glob($this->rutaModulo('../views/'.self::VISTA_BASE.'-*.php')) ?: [];
-        $this->addCase($results, 'hay_vistas', count($arrVistas) === 3,
-            'se esperaban 3 vistas de productos y se encontraron '.count($arrVistas));
+        $this->addCase($results, 'hay_vistas', count($arrVistas) === 4,
+            'se esperaban 4 vistas de productos (formNew, formEdit, UpdateList y UpdateListRows) y se encontraron '.count($arrVistas));
         foreach ($arrVistas as $ruta) {
             $nombre = basename($ruta);
             $codigo = $this->codigoFuente($ruta);

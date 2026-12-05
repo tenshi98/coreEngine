@@ -74,6 +74,16 @@ class entidadesListadoCargasTesting extends ControllerBase {
     }
 
     /*******************************************************************/
+    // El instalador lista el controlador en RutaController() (cadena CSV)
+    /*******************************************************************/
+    private function instaladorListaControlador(string $instalador, string $controlador): bool{
+        if (!preg_match('/function\s+RutaController\s*\(\)\s*\{(.*?)return\s+\$RutaController/s', $instalador, $m)) {
+            return false;
+        }
+        return preg_match('/[\'"],?'.preg_quote($controlador, '/').'[\'"]/', $m[1]) === 1;
+    }
+
+    /*******************************************************************/
     // Fuente del controlador bajo prueba
     /*******************************************************************/
     private function fuenteControlador(): string{
@@ -321,8 +331,8 @@ class entidadesListadoCargasTesting extends ControllerBase {
 
         $this->addCase($results, 'tipoview_modal', substr_count($codigo, 'showVista(2,') === 5,
             'las cuatro vistas deben servirse como modal/parcial con showVista(2,): UpdateList() usa dos (tabla completa y fragmento de filas, ADR-0022)');
-        $this->addCase($results, 'rutavista_resuelta', substr_count($codigo, 'returnRutaVista(__DIR__') === 4,
-            'las vistas no resuelven su ruta con returnRutaVista()');
+        $this->addCase($results, 'rutavista_resuelta', substr_count($codigo, 'returnRutaVista(__DIR__') === 5,
+            'las vistas no resuelven su ruta con returnRutaVista() (5: una por showVista(2,), incluidas las dos de UpdateList, ADR-0022)');
         $this->addCase($results, 'errores_showerror', substr_count($codigo, 'showError(2, $f3, $result)') === 4,
             'las vistas no manejan el fallo de consulta con showError()');
         $this->addCase($results, 'fallback_mergeresponses', substr_count($codigo, 'mergeResponses(') === 4,
@@ -495,7 +505,7 @@ class entidadesListadoCargasTesting extends ControllerBase {
         $esperadas = [
             'nuevo'     => ['1 '.self::RUTA_WEB_CARGAS.'/new/@id',        'entidadesListadoCargas->New',        2],
             'refrescar' => ['1 '.self::RUTA_WEB_CARGAS.'/updateList/@id', 'entidadesListadoCargas->UpdateList', 2],
-            'ver'       => ['1 '.self::RUTA_WEB_CARGAS.'/view/@id',       'entidadesListadoCargas->View',       2],
+            'ver'       => ['1 '.self::RUTA_WEB_CARGAS.'/view/@id',       'entidadesListadoCargas->View',       1],
             'getid'     => ['1 '.self::RUTA_WEB_CARGAS.'/getID/@id',      'entidadesListadoCargas->GetID',      2],
             'crear'     => ['2 '.self::RUTA_WEB_CARGAS,                   'entidadesListadoCargas->Insert',     2],
             'editar'    => ['2 '.self::RUTA_WEB_CARGAS.'/update',         'entidadesListadoCargas->Update',     2],
@@ -528,7 +538,7 @@ class entidadesListadoCargasTesting extends ControllerBase {
         // Desinstalacion: el sub-recurso debe estar en RutaController()
         /*====================================*/
         $instalador = $this->codigoFuente($this->rutaModulo('../installer/entidadesInstaller.php'));
-        $this->addCase($results, 'instalador_desinstala_subrecurso', str_contains($instalador, '"entidadesListadoCargas"'),
+        $this->addCase($results, 'instalador_desinstala_subrecurso', $this->instaladorListaControlador($instalador, 'entidadesListadoCargas'),
             'RutaController() no lista entidadesListadoCargas y dejaria rutas huerfanas al desinstalar');
 
         /************************************/

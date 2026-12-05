@@ -21,7 +21,7 @@
  * Patron CRUD: `Insert()` y `Update()` reciben `$f3` y leen la sesion; `Insert()` estampa el
  * autor (`idUsuario`) y `Update()` registra `idUsuarioEdicion`/`FechaEdicion` (conservando el
  * autor y la fecha de creacion). Cada escritura abre y confirma transaccion y revierte con
- * `failOperation()` ante el fallo de la Base.
+ * `Base_transactionRollback()` y `Response::error()` 500 ante el fallo de la Base.
  *
  * El controlador reutiliza los permisos y la ruta `productosListado` ($this->controllerName)
  * y las vistas `productosListado-Resumen-Observaciones-*`.
@@ -195,8 +195,8 @@ class productosListadoObservacionesTesting extends ControllerBase {
         } catch (Throwable $e) {
             return [];
         }
-        preg_match_all('/\"([^\"]+)\"/', $cadena, $matches);
-        return $matches[1] ?? [];
+        // RutaController() devuelve los controladores separados por coma
+        return array_values(array_filter(array_map('trim', explode(',', $cadena)), 'strlen'));
     }
 
     private function fuenteInstalador(): string{
@@ -215,6 +215,7 @@ class productosListadoObservacionesTesting extends ControllerBase {
                 'UserType'             => 2,
             ],
             'UserAccess'        => ['LevelAccess' => $nivel, 'RouteAccess' => self::RUTA_WEB],
+            'moreId'            => 'idCifradoPrueba',
             'Fnc_FormInputs'    => new UIFormInputs(),
             'Fnc_Codification'  => new FunctionsSecurityCodification(),
             'Fnc_DataDate'      => new FunctionsDataDate(),
@@ -372,16 +373,16 @@ class productosListadoObservacionesTesting extends ControllerBase {
             preg_match_all('/LEFT JOIN usuarios_listado\s+ON usuarios_listado\.idUsuario\s+= productos_listado_observaciones\.idUsuario/', $codigo) === 2,
             'UpdateList() y View() deben unir el usuario autor de la observacion');
         $this->addCase($results, 'listado_con_editor',
-            preg_match_all('/LEFT JOIN usuarios_listado AS usuarios_edicion\s+ON usuarios_edicion\.idUsuario\s+= productos_listado_observaciones\.idUsuarioEdicion/', $codigo) === 1
+            preg_match_all('/LEFT JOIN usuarios_listado AS usuarios_edicion\s+ON usuarios_edicion\.idUsuario\s+= productos_listado_observaciones\.idUsuarioEdicion/', $codigo) === 2
             && str_contains($codigo, 'productos_listado_observaciones.FechaEdicion') && str_contains($codigo, 'usuarios_edicion.Nombre AS UsuarioEdicion'),
-            'UpdateList() debe unir el usuario que edito y entregar FechaEdicion');
+            'UpdateList() y View() deben unir el usuario que edito y entregar FechaEdicion');
         $this->addCase($results, 'detalle_por_observacion', str_contains($codigo, "'where'   => 'productos_listado_observaciones.idObservaciones = ?'"),
             'View() no consulta la observacion por idObservaciones');
         $this->addCase($results, 'getid_por_observacion',
             str_contains($codigo, "'data'    => 'idObservaciones,idProducto,Observacion,FechaCreacion'") && str_contains($codigo, "'where'   => 'idObservaciones = ?'"),
             'GetID() no consulta los campos editables de la observacion');
         $this->addCase($results, 'consultas_limite', substr_count($codigo, "'limit'   => \$page['limit']") === 1 && str_contains($codigo, '$this->getPageParams()')
-            && str_contains($codigo, '$this->sliceMore(') && str_contains($codigo, "header('X-Has-More: ") && str_contains($codigo, "'-UpdateListRows.php'"),
+            && str_contains($codigo, '$this->sliceMore(') && str_contains($codigo, "header('X-Has-More: ") && str_contains($codigo, "'-Resumen-Observaciones-UpdateListRows.php'"),
             'solo UpdateList() debe acotar las filas con la carga incremental (limit $page, getPageParams, sliceMore, X-Has-More y -UpdateListRows)');
         $this->addCase($results, 'sin_catalogos', substr_count($codigo, 'Base_GetList(') === 1,
             'las observaciones no usan catalogos: solo UpdateList() lista con Base_GetList()');
@@ -399,7 +400,7 @@ class productosListadoObservacionesTesting extends ControllerBase {
      * Verifica `Insert`, `Update` y `Delete` SIN ejecutarlos: verbo HTTP, chequeo de datos,
      * campos obligatorios, delimitacion por idObservaciones y respuestas al cliente. El CRUD de
      * observaciones envuelve cada escritura en transaccion (Begin/Commit) y revierte con
-     * `failOperation()` ante el fallo de la Base. `Insert()` y `Update()` reciben `$f3` y leen
+     * `Base_transactionRollback()` y `Response::error()` 500 ante el fallo de la Base. `Insert()` y `Update()` reciben `$f3` y leen
      * la sesion: el autor (`idUsuario`) lo estampa el servidor y `Update()` registra
      * `idUsuarioEdicion`/`FechaEdicion` conservando el autor y la fecha de creacion.
      *
@@ -501,11 +502,12 @@ class productosListadoObservacionesTesting extends ControllerBase {
             substr_count($codigo, 'Base_transactionCommit()') === 3,
             'Insert/Update/Delete deben confirmar la transaccion');
         $this->addCase($results, 'transaccion_rollback',
-            substr_count($codigo, 'Base_transactionRollback()') === 0,
-            'Insert/Update/Delete deben revertir la transaccion ante el fallo de la Base');
+            substr_count($codigo, 'Base_transactionRollback()') === 6,
+            'Insert/Update/Delete deben revertir la transaccion ante el fallo de la Base y de la confirmacion (6 rollback)');
         $this->addCase($results, 'transaccion_rollback_antes_de_error',
-            substr_count($codigo, 'failOperation(') === 3,
-            'cada punto de fallo de Base debe invocar failOperation');
+            substr_count($codigo, 'Base_transactionRollback();') === substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500,")
+            && substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500,") === 6,
+            'cada punto de fallo de Base debe revertir y responder 500 con Response::error()');
         $this->addCase($results, 'transaccion_commit_antes_de_exito',
             strpos($codigo, 'Base_transactionCommit()') < strpos($codigo, 'Response::success('),
             'la confirmacion debe ocurrir antes de responder con exito');
@@ -515,12 +517,12 @@ class productosListadoObservacionesTesting extends ControllerBase {
         /*====================================*/
         $this->addCase($results, 'respuesta_exito', substr_count($codigo, 'Response::success(') === 3,
             'se esperaban 3 Response::success() (Insert, Update y Delete)');
-        $this->addCase($results, 'respuesta_405', substr_count($codigo, "Response::error('Error en el Request Method', 405)") === 2,
-            'Update() y Delete() deben responder 405 ante un verbo incorrecto');
+        $this->addCase($results, 'respuesta_405', substr_count($codigo, "Response::error('Error en el Request Method', 405)") === 3,
+            'Insert(), Update() y Delete() deben responder 405 ante un verbo incorrecto');
         $this->addCase($results, 'respuesta_400', substr_count($codigo, "Response::error('Registro inválido', 400)") === 4,
             'los 4 metodos con ID cifrado deben responder 400 ante un ID invalido');
-        $this->addCase($results, 'respuesta_500', substr_count($codigo, 'failOperation(') === 3,
-            'se esperaban 3 puntos failOperation (Insert, Update y Delete)');
+        $this->addCase($results, 'respuesta_500', substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500,") === 6,
+            'se esperaban 6 respuestas 500 con Response::error() (escritura y confirmacion en Insert, Update y Delete)');
         $this->addCase($results, 'id_descifrado_vistas', substr_count($codigo, "encryptDecrypt('decrypt', \$params['id'])") === 4,
             'New/UpdateList/View/GetID deben descifrar $params[\'id\']');
         $this->addCase($results, 'id_valido_vistas', substr_count($codigo, "isValidDecrypted(") === 4,
@@ -593,7 +595,7 @@ class productosListadoObservacionesTesting extends ControllerBase {
         // Desinstalacion: el sub-recurso debe estar en RutaController()
         /*====================================*/
         $instalador = $this->codigoFuente($this->rutaModulo('../installer/productosInstaller.php'));
-        $this->addCase($results, 'instalador_desinstala_subrecurso', str_contains($instalador, '"productosListadoObservaciones"'),
+        $this->addCase($results, 'instalador_desinstala_subrecurso', (bool)preg_match("/\\\$RutaController\\s*\\.?=\\s*'[,]?productosListadoObservaciones'/", $instalador),
             'RutaController() no lista productosListadoObservaciones y dejaria rutas huerfanas al desinstalar');
 
         /************************************/

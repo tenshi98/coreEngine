@@ -73,6 +73,16 @@ class entidadesSectoresTesting extends ControllerBase {
     }
 
     /*******************************************************************/
+    // El instalador lista el controlador en RutaController() (cadena CSV)
+    /*******************************************************************/
+    private function instaladorListaControlador(string $instalador, string $controlador): bool{
+        if (!preg_match('/function\s+RutaController\s*\(\)\s*\{(.*?)return\s+\$RutaController/s', $instalador, $m)) {
+            return false;
+        }
+        return preg_match('/[\'"],?'.preg_quote($controlador, '/').'[\'"]/', $m[1]) === 1;
+    }
+
+    /*******************************************************************/
     // Fuente del controlador bajo prueba
     /*******************************************************************/
     private function fuenteControlador(): string{
@@ -296,8 +306,8 @@ class entidadesSectoresTesting extends ControllerBase {
         $this->contratoPresentacion($results, 'View', 'View', '2');
         $this->contratoPresentacion($results, 'GetID', 'formEdit', '2');
 
-        $this->addCase($results, 'rutavista_resuelta', substr_count($codigo, 'returnRutaVista(__DIR__') === 4,
-            'las 4 vistas deben resolver su ruta con returnRutaVista()');
+        $this->addCase($results, 'rutavista_resuelta', substr_count($codigo, 'returnRutaVista(__DIR__') === 5,
+            'las 5 vistas (incluido el parcial UpdateListRows, ADR-0022) deben resolver su ruta con returnRutaVista()');
         $this->addCase($results, 'errores_showerror', substr_count($codigo, 'showError(') === 4,
             'las 4 vistas deben manejar el fallo de consulta con showError()');
         $this->addCase($results, 'fallback_mergeresponses', substr_count($codigo, 'mergeResponses(') === 4,
@@ -475,7 +485,7 @@ class entidadesSectoresTesting extends ControllerBase {
         $esperadas = [
             'listado'   => ['1 '.self::RUTA_WEB.'/listAll',      'entidadesSectores->listAll',    1],
             'busqueda'  => ['2 '.self::RUTA_WEB.'/search',       'entidadesSectores->UpdateList', 1],
-            'refrescar' => ['1 '.self::RUTA_WEB.'/updateList',   'entidadesSectores->UpdateList', 2],
+            'refrescar' => ['1 '.self::RUTA_WEB.'/updateList',   'entidadesSectores->UpdateList', 1],
             'ver'       => ['1 '.self::RUTA_WEB.'/view/@id',     'entidadesSectores->View',       1],
             'getid'     => ['1 '.self::RUTA_WEB.'/getID/@id',    'entidadesSectores->GetID',      2],
             'crear'     => ['2 '.self::RUTA_WEB,                 'entidadesSectores->Insert',     3],
@@ -512,7 +522,7 @@ class entidadesSectoresTesting extends ControllerBase {
         $this->addCase($results, 'instalador_permiso',
             str_contains($instalador, "'RutaWeb'        => '".self::RUTA_WEB."'") && str_contains($instalador, "'RutaController' => 'entidadesSectores'"),
             'el instalador no declara el permiso con su ruta y controlador');
-        $this->addCase($results, 'instalador_desinstala_controlador', str_contains($instalador, "\$RutaController  = '\"entidadesSectores\"'"),
+        $this->addCase($results, 'instalador_desinstala_controlador', $this->instaladorListaControlador($instalador, 'entidadesSectores'),
             'RutaController() no lista entidadesSectores y dejaria rutas huerfanas al desinstalar');
 
         /************************************/

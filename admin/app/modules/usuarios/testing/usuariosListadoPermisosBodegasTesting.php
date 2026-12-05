@@ -79,6 +79,16 @@ class usuariosListadoPermisosBodegasTesting extends ControllerBase {
     }
 
     /*******************************************************************/
+    // El instalador lista el controlador en RutaController() (cadena CSV)
+    /*******************************************************************/
+    private function instaladorListaControlador(string $instalador, string $controlador): bool{
+        if (!preg_match('/function\s+RutaController\s*\(\)\s*\{(.*?)return\s+\$RutaController/s', $instalador, $m)) {
+            return false;
+        }
+        return preg_match('/[\'"],?'.preg_quote($controlador, '/').'[\'"]/', $m[1]) === 1;
+    }
+
+    /*******************************************************************/
     // Fuente del controlador bajo prueba
     /*******************************************************************/
     private function fuenteControlador(): string{
@@ -322,7 +332,7 @@ class usuariosListadoPermisosBodegasTesting extends ControllerBase {
         $this->addCase($results, 'catalogo_tabla', str_contains($update, "'table'   => 'bodegas_listado'"),
             'Update() no parte del catalogo bodegas_listado');
         $this->addCase($results, 'catalogo_solo_activas',
-            str_contains($update, "'where'   => 'idEstado = ?'") && str_contains($update, "'params'  => [1]"),
+            str_contains($update, "'where'   => 'idEstado = ?'") && str_contains($update, "'params'  => [\$_POST['idUsuario'], 1]"),
             'Update() debe considerar solo bodegas activas con parametros preparados');
         $this->addCase($results, 'catalogo_limite', str_contains($update, 'N_MaxItems'),
             'Update() no limita el catalogo con N_MaxItems');
@@ -335,8 +345,9 @@ class usuariosListadoPermisosBodegasTesting extends ControllerBase {
         /*====================================*/
         $this->addCase($results, 'transaccion_completa',
             str_contains($update, 'Base_transactionBegin()') && str_contains($update, 'Base_transactionCommit()')
-            && str_contains($update, 'failOperation('),
-            'Update() debe usar Begin/Commit y failOperation (rollback gestionado)');
+            && str_contains($update, 'Base_transactionRollback()')
+            && preg_match('/\$ResponseCommit\[\'status\'\] === false\) \{\s*(?:\/\/[^\n]*\s*)*\$this->Base_transactionRollback\(\);\s*(?:\/\/[^\n]*\s*)*Response::error\(\'[^\']+\', 500, \$ResponseCommit\[\'error\'\] \?\? \'\'\);/', $update) === 1,
+            'Update() debe usar Begin/Commit y revertir con Base_transactionRollback() + Response::error(500) si falla el commit');
         $this->addCase($results, 'transaccion_begin_antes_de_escribir',
             strpos($update, 'Base_transactionBegin()') < strpos($update, 'Base_delete(')
             && strpos($update, 'Base_transactionBegin()') < strpos($update, 'Base_insertMultiple('),
@@ -345,9 +356,16 @@ class usuariosListadoPermisosBodegasTesting extends ControllerBase {
             strpos($update, 'Base_transactionCommit()') > strpos($update, 'Base_insertMultiple(')
             && strpos($update, 'Base_transactionCommit()') > strpos($update, 'Base_delete('),
             'Update() debe confirmar la transaccion despues de todas las escrituras');
+        $revierteTras = static function (string $fuente, string $variable): bool {
+            // Si $variable['status'] === false -> Base_transactionRollback() -> Response::error(500) con el error de la escritura
+            return (bool)preg_match(
+                '/if \(\$'.$variable.'\[\'status\'\] === false\) \{\s*(?:\/\/[^\n]*\s*)*\$this->Base_transactionRollback\(\);\s*(?:\/\/[^\n]*\s*)*Response::error\(\'[^\']+\', 500, \$'.$variable.'\[\'error\'\] \?\? \'\'\);/',
+                $fuente
+            );
+        };
         $this->addCase($results, 'transaccion_falla_por_operacion',
-            substr_count($update, 'failOperation(') === 2,
-            'Update() debe revertir ante la falla de cada operacion (borrar, insertar): hay '.substr_count($update, 'failOperation(').' puntos de reversion');
+            $revierteTras($update, 'respDel') && $revierteTras($update, 'respIns'),
+            'Update() debe revertir con Base_transactionRollback() + Response::error(500) ante la falla de cada operacion (borrar, insertar)');
 
         /*====================================*/
         // Ramas por estado del interruptor (1=inactivo, 2=activo) y acceso previo
@@ -468,7 +486,7 @@ class usuariosListadoPermisosBodegasTesting extends ControllerBase {
         // Desinstalacion: el controlador debe estar en RutaController()
         /*====================================*/
         $this->addCase($results, 'instalador_desinstala_controlador',
-            str_contains($this->fuenteInstalador(), "\$RutaController .= ',\"usuariosListadoPermisosBodegas\"'"),
+            $this->instaladorListaControlador($this->fuenteInstalador(), 'usuariosListadoPermisosBodegas'),
             'RutaController() no lista usuariosListadoPermisosBodegas y dejaria su ruta huerfana al desinstalar');
 
         /************************************/

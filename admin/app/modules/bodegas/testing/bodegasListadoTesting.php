@@ -398,11 +398,17 @@ class bodegasListadoTesting extends ControllerBase {
         /*====================================*/
         $this->addCase($results, 'delete_verbo', str_contains($codigo, "REQUEST_METHOD'] !== 'DELETE'"),
             'Delete() no valida el verbo HTTP DELETE');
+        $iniDelete   = strpos($codigo, 'public function Delete(');
+        $finDelete   = strpos($codigo, 'public function ', (int)$iniDelete + 10);
+        $cuerpoDelete = ($iniDelete !== false) ? substr($codigo, $iniDelete, ($finDelete !== false ? $finDelete : strlen($codigo)) - $iniDelete) : '';
+        $nRollbackDel = substr_count($cuerpoDelete, 'Base_transactionRollback()');
+        $nRespuestaDel = preg_match_all("/Base_transactionRollback\(\);(?:(?!Base_transactionRollback)[\s\S])*?Response::error\(/", $cuerpoDelete);
         $this->addCase($results, 'delete_transaccion',
-            str_contains($codigo, 'Base_transactionBegin()')
-            && str_contains($codigo, 'Base_transactionCommit()')
-            && str_contains($codigo, 'failOperation('),
-            'Delete() debe usar failOperation (rollback gestionado)');
+            substr_count($cuerpoDelete, 'Base_transactionBegin()') === 1
+            && substr_count($cuerpoDelete, 'Base_transactionCommit()') === 1
+            && $nRollbackDel === 6 && $nRespuestaDel === $nRollbackDel
+            && str_contains($cuerpoDelete, "Response::error('Error al operar con la Base de Datos', 500, "),
+            'Delete() debe abrir y confirmar transaccion y revertir con Base_transactionRollback() + Response::error() en sus 6 salidas de fallo (2 validaciones de negocio, 3 borrados y el commit; rollback: '.$nRollbackDel.', con respuesta: '.$nRespuestaDel.')');
         $this->addCase($results, 'delete_cascada', str_contains($codigo, 'bodegas_listado_observaciones'),
             'Delete() no elimina las observaciones relacionadas');
 

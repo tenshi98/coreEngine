@@ -180,6 +180,36 @@ class bodegasMovimientoProductosTesting extends ControllerBase {
     }
 
     /*******************************************************************/
+    // Conector simulado (solo lectura): insertMov()/updateMov() consultan el movimiento y el
+    // registro de existencia ANTES de validar el resto de campos. El simulador responde con un
+    // movimiento 11 (bodega de ingreso 1, de egreso 2) y una existencia 4 de 5.5 unidades.
+    // Cualquier escritura (queryInsert/Update/Delete/Execute) no existe y lanza un Error visible.
+    /*******************************************************************/
+    private function conectorSimulado(float $cantidadExistencia = 5.5){
+        return new class($cantidadExistencia) {
+            public function __construct(private float $cantidad){}
+            public function queryRow(array $query, $DBConn, bool $showQuery = false){
+                if (($query['table'] ?? '') === 'bodegas_movimientos') {
+                    // 11: ingreso 1 / egreso 2; 12: traspaso con bodegas iguales; 13: traspaso sin bodega de ingreso
+                    $bodegas = [11 => [1, 2], 12 => [4, 4], 13 => [0, 2]][(int)($query['params'][0] ?? 0)] ?? null;
+                    return ['status' => true, 'data' => $bodegas === null ? [] : ['idMovimiento' => (int)$query['params'][0], 'idBodegasIngreso' => $bodegas[0], 'idBodegasEgreso' => $bodegas[1], 'idEstadoIngreso' => 1]];
+                }
+                return ['status' => false, 'error' => 'tabla no simulada', 'data' => []];
+            }
+            public function queryArray(array $query, $DBConn, bool $showQuery = false){
+                if (($query['table'] ?? '') === 'bodegas_movimientos_productos') {
+                    // existencia 4: pata de ingreso (estado 1, bodega 1) del movimiento 11;
+                    // 5: estado 2 en bodega 1 (no es pata valida de un traspaso 1->2);
+                    // 6: pata de ingreso del movimiento 12 (bodegas iguales)
+                    $fila = [4 => [11, 1, 1], 5 => [11, 2, 1], 6 => [12, 1, 4]][(int)($query['params'][0] ?? 0)] ?? null;
+                    return ['status' => true, 'data' => $fila === null ? [] : [['idMovimiento' => $fila[0], 'idEstadoIngreso' => $fila[1], 'Number' => (string)$this->cantidad, 'idBodegas' => $fila[2], 'idProducto' => 3]]];
+                }
+                return ['status' => false, 'error' => 'tabla no simulada', 'data' => []];
+            }
+        };
+    }
+
+    /*******************************************************************/
     // Payload sintetico de producto de movimiento
     /*******************************************************************/
     private function payloadProducto(int $tipo = 1): array{
@@ -488,7 +518,7 @@ class bodegasMovimientoProductosTesting extends ControllerBase {
         $this->addCase($results, 'usuario', str_contains($codigo, 'getUserData($f3)'),
             'el controlador no obtiene los datos del usuario');
         $this->addCase($results, 'permisos_transaccion',
-            str_contains($codigo, 'getArrLevel($f3, $tsrxName)') && substr_count($codigo, 'getArrLevel($f3, $tsrxName)') === 3,
+            substr_count($codigo, "getArrLevel(\$f3, \$TipoDocs['tsrxName'])") === 3,
             'el controlador no resuelve los permisos por cada tipo de movimiento');
         $this->addCase($results, 'fallback_errores', str_contains($codigo, 'mergeResponses('),
             'el controlador no agrupa las respuestas fallidas con mergeResponses()');
@@ -581,8 +611,8 @@ class bodegasMovimientoProductosTesting extends ControllerBase {
             && str_contains($codigo, 'Base_transactionRollback('),
             'los metodos transaccionales no manejan la transaccion completa');
         $this->addCase($results, 'transaccion_condicionada',
-            substr_count($codigo, 'if($NewDBConn === null){') === 6,
-            'no todas las aperturas y cierres de transaccion verifican si la conexion es externa');
+            substr_count($codigo, 'if($NewDBConn === null){') === 10,
+            'se esperaban 10 condicionales de conexion externa (insertMov 3 incluido el cierre del traspaso, updateMov 4 incluidos el cierre sin cambio de cantidad y el del traspaso, deleteMov 3 incluido el cierre del traspaso): no todas las aperturas y cierres de transaccion verifican si la conexion es externa');
         $this->addCase($results, 'create_respuesta_200', substr_count($codigo, "'code' => 200") >= 3,
             'los metodos transaccionales no devuelven codigo 200 en el camino feliz');
         $this->addCase($results, 'create_respuesta_400', substr_count($codigo, "'code' => 400") >= 15,
@@ -609,6 +639,112 @@ class bodegasMovimientoProductosTesting extends ControllerBase {
             'insertMov()/updateMov() no validan stock insuficiente en egreso');
 
         /*====================================*/
+        // Traspaso (tipo 3) en insertMov()/updateMov() (lectura del fuente)
+        /*====================================*/
+        $posInsert = strpos($codigo, 'public function insertMov(');
+        $posUpdate = strpos($codigo, 'public function updateMov(');
+        $posDelete = strpos($codigo, 'public function deleteMov(');
+        $srcInsert = substr($codigo, $posInsert, $posUpdate - $posInsert);
+        $srcUpdate = substr($codigo, $posUpdate, $posDelete - $posUpdate);
+        $this->addCase($results, 'tipo_aceptado_insert_1_2_3',
+            substr_count($srcInsert, 'in_array($idEstadoIngreso, [1, 2, 3], true)') === 2,
+            'insertMov() no acepta exactamente los tipos [1, 2, 3]');
+        $this->addCase($results, 'tipo_aceptado_update_1_2_3',
+            str_contains($srcUpdate, 'in_array($idEstadoIngreso, [1, 2, 3], true)')
+            && !str_contains($srcUpdate, 'in_array($idEstadoIngreso, [1, 2], true)'),
+            'updateMov() no acepta los tipos [1, 2, 3]');
+        $this->addCase($results, 'stock_match_sin_default_cero',
+            !str_contains($codigo, 'default => 0')
+            && substr_count($codigo, "default => throw new \\LogicException('Tipo de movimiento no soportado") === 2,
+            'el match del stock conserva default => 0 (un traspaso dejaria el stock en 0) o no falla ante un tipo no soportado');
+        $this->addCase($results, 'traspaso_usa_guardarStockTraspaso',
+            substr_count($srcInsert, '->guardarStockTraspaso(') === 1
+            && substr_count($srcUpdate, '->guardarStockTraspaso(') === 1
+            && substr_count($codigo, '->guardarStockTraspaso(') === 3,
+            'insertMov()/updateMov()/deleteMov() no actualizan origen y destino con bodegasMovimiento::guardarStockTraspaso');
+        $this->addCase($results, 'traspaso_origen_resta_destino_suma_insert',
+            str_contains($srcInsert, '$stockActual + $cantidad, $idBodegaEgresoMov, $stockOrigen - $cantidad')
+            && str_contains($srcInsert, '$idBodegaIngresoMov, $stockActual + $cantidad'),
+            'insertMov() no suma al destino (ingreso) y resta al origen (egreso) en el traspaso');
+        $this->addCase($results, 'traspaso_origen_resta_destino_suma_update',
+            str_contains($srcUpdate, '$nuevoStockDestino = $stockActual + $diferencia;')
+            && str_contains($srcUpdate, '$nuevoStockOrigen  = $stockOrigen - $diferencia;')
+            && str_contains($srcUpdate, '$idBodegaIngresoMov, $nuevoStockDestino, $idBodegaEgresoMov, $nuevoStockOrigen'),
+            'updateMov() no aplica la diferencia sumando al destino y restando al origen');
+        $this->addCase($results, 'traspaso_stock_origen_suficiente',
+            str_contains($srcInsert, '$cantidad > $stockOrigen')
+            && str_contains($srcUpdate, '$nuevoStockOrigen < 0'),
+            'el traspaso no valida stock suficiente en la bodega de origen');
+        $this->addCase($results, 'traspaso_par_de_filas',
+            str_contains($srcInsert, "['idEstadoIngreso' => 2, 'idBodegas' => \$idBodegaEgresoMov]")
+            && str_contains($srcInsert, "['idEstadoIngreso' => 1, 'idBodegas' => \$idBodegaIngresoMov]")
+            && str_contains($srcUpdate, 'No se encontró la fila contraparte del traspaso'),
+            'el traspaso no registra/edita el par de filas egreso(2) origen + ingreso(1) destino');
+        $this->addCase($results, 'traspaso_lock_antes_de_leer_stock',
+            strpos($srcInsert, "lockRowsForUpdate('productos_listado'") < strpos($srcInsert, 'bodegas_productos_stocks')
+            && strpos($srcUpdate, "lockRowsForUpdate('productos_listado'") < strpos($srcUpdate, 'bodegas_productos_stocks')
+            && strpos($srcInsert, "lockRowsForUpdate('productos_listado'") < strpos($srcInsert, 'guardarStockTraspaso')
+            && strpos($srcUpdate, "lockRowsForUpdate('productos_listado'") < strpos($srcUpdate, 'guardarStockTraspaso'),
+            'el producto (cuyo lock cubre ambas bodegas) no se bloquea antes de leer/escribir el stock del traspaso');
+        $this->addCase($results, 'traspaso_nunca_guarda_estado_3_en_fila',
+            str_contains($srcUpdate, "'idEstadoIngreso' => \$idEstadoFila,")
+            && str_contains($srcInsert, "'idEstadoIngreso' => \$filaMov['idEstadoIngreso'],")
+            && !str_contains($srcInsert, "'idEstadoIngreso' => \$idEstadoIngreso,\n"),
+            'una fila de bodegas_movimientos_productos podria guardarse con estado 3 (las filas son solo 1/2, como createMov)');
+
+        /*====================================*/
+        // deleteMov(): un traspaso borra el par de filas y revierte origen y destino (lectura del fuente)
+        /*====================================*/
+        $srcDelete = substr($codigo, $posDelete, strpos($codigo, 'Métodos privados') ?: null);
+        $posEsTraspaso = strpos($srcDelete, 'if ($esTraspaso) {');
+        $posNormal     = strpos($srcDelete, "campoStock = 'Cantidad_idBodegas_' . \$idBodega;");
+        $srcTraspaso   = ($posEsTraspaso !== false && $posNormal !== false) ? substr($srcDelete, $posEsTraspaso, $posNormal - $posEsTraspaso) : '';
+        $this->addCase($results, 'delete_detecta_traspaso',
+            str_contains($srcDelete, "'table'   => 'bodegas_movimientos'")
+            && str_contains($srcDelete, '$esTraspaso         = ($idBodegaIngresoMov > 0 && $idBodegaEgresoMov > 0 && $idBodegaIngresoMov !== $idBodegaEgresoMov);')
+            && $srcTraspaso !== '',
+            'deleteMov() no detecta el traspaso leyendo el movimiento (bodega de ingreso y egreso informadas y distintas)');
+        $this->addCase($results, 'delete_traspaso_localiza_contraparte',
+            str_contains($srcTraspaso, 'idMovimiento = ? AND idProducto = ? AND idEstadoIngreso = ? AND idBodegas = ? AND Number = ? AND idExistencia != ?')
+            && str_contains($srcTraspaso, '($esFilaIngreso ? 2 : 1)')
+            && str_contains($srcTraspaso, "'No se encontró la fila contraparte del traspaso'")
+            && str_contains($srcTraspaso, 'El registro no corresponde a una pata del traspaso'),
+            'deleteMov() no localiza la fila contraparte (mismo movimiento/producto/cantidad, estado y bodega opuestos) ni responde 400 si falta');
+        $this->addCase($results, 'delete_traspaso_borra_ambas_filas',
+            substr_count($srcTraspaso, '$this->Base_delete(') === 1
+            && str_contains($srcTraspaso, 'foreach ($arrEliminar as $PostFila)')
+            && str_contains($srcTraspaso, '[$PostData, [\'idExistencia\' => $this->Codification->encryptDecrypt(\'encrypt\', $idExistenciaPar)'),
+            'deleteMov() no borra las dos filas del par del traspaso');
+        $this->addCase($results, 'delete_traspaso_revierte_origen_destino',
+            str_contains($srcTraspaso, '$nuevoStockDestino = $stockActual - $cantidad;')
+            && str_contains($srcTraspaso, '$nuevoStockOrigen  = $stockOrigen + $cantidad;')
+            && str_contains($srcTraspaso, '->guardarStockTraspaso($idStocks, $idProducto, $idBodegaIngresoMov, $nuevoStockDestino, $idBodegaEgresoMov, $nuevoStockOrigen, $DBConn)')
+            && !str_contains($srcTraspaso, 'actualizarStock('),
+            'deleteMov() no revierte el traspaso con guardarStockTraspaso (destino resta, origen suma)');
+        $this->addCase($results, 'delete_traspaso_destino_negativo_400',
+            str_contains($srcTraspaso, 'if ($nuevoStockDestino < 0) {')
+            && str_contains($srcTraspaso, "'No es posible eliminar el movimiento porque el stock resultante sería negativo"),
+            'deleteMov() no rechaza con 400 un traspaso cuyo destino quedaria negativo');
+        $this->addCase($results, 'delete_traspaso_lock_antes_de_stock',
+            strpos($srcDelete, "lockRowsForUpdate('productos_listado'") !== false
+            && strpos($srcDelete, "lockRowsForUpdate('productos_listado'") < strpos($srcDelete, "'table'   => 'bodegas_movimientos',")
+            && strpos($srcDelete, "lockRowsForUpdate('productos_listado'") < strpos($srcDelete, 'bodegas_productos_stocks')
+            && strpos($srcDelete, "lockRowsForUpdate('productos_listado'") < strpos($srcDelete, '->guardarStockTraspaso('),
+            'deleteMov() no bloquea el producto antes de leer/escribir el stock del traspaso');
+        $this->addCase($results, 'delete_traspaso_transaccion_unica',
+            strpos($srcDelete, 'Base_transactionBegin(') < strpos($srcDelete, "lockRowsForUpdate('productos_listado'")
+            && strpos($srcTraspaso, 'Base_transactionRollback(') !== false
+            && str_contains($srcTraspaso, 'if($NewDBConn === null){')
+            && str_contains($srcTraspaso, 'Base_transactionCommit('),
+            'el borrado del traspaso no ocurre en una unica transaccion (Begin, lock, escrituras, Rollback ante fallo, Commit)');
+        $this->addCase($results, 'delete_tipos_1_2_sin_cambios',
+            str_contains($srcDelete, '$nuevoStock = $stockActual - $cantidad;')
+            && str_contains($srcDelete, '$nuevoStock = $stockActual + $cantidad;')
+            && substr_count($srcDelete, '->actualizarStock($arrTareas, $campoStock, $DBConn)') === 2
+            && str_contains($srcDelete, 'in_array($idEstadoIngreso, [1, 2], true)'),
+            'deleteMov() ya no revierte los tipos 1/2 con actualizarStock sobre su propia bodega');
+
+        /*====================================*/
         // La posicion es opcional pero validada contra la bodega
         /*====================================*/
         $this->addCase($results, 'posicion_helper',
@@ -618,8 +754,9 @@ class bodegasMovimientoProductosTesting extends ControllerBase {
             substr_count($codigo, 'La posición indicada no existe o no pertenece a la bodega seleccionada') === 2,
             'insertMov()/updateMov() no rechazan una posicion ajena a la bodega');
         $this->addCase($results, 'posicion_opcional',
-            substr_count($codigo, "'idPosicion'      => (\$idPosicion > 0) ? \$idPosicion : ''") === 2,
-            'la posicion no se guarda como campo opcional en insert y update');
+            substr_count($codigo, "'idPosicion'      => (\$idPosicion > 0) ? \$idPosicion : ''") === 1
+            && str_contains($codigo, "'idPosicion'      => (\$idPosicion > 0 && \$filaMov['idBodegas'] === \$idBodega) ? \$idPosicion : ''"),
+            'la posicion no se guarda como campo opcional en insert (solo en la pata de la bodega indicada) y update');
         $this->addCase($results, 'posicion_vacia_limpia_null',
             str_contains($codigo, "array_key_exists('idPosicion', \$PostData) && \$idPosicion <= 0")
             && str_contains($codigo, 'UPDATE bodegas_movimientos_productos SET idPosicion = NULL WHERE idExistencia = ?'),
@@ -661,13 +798,25 @@ class bodegasMovimientoProductosTesting extends ControllerBase {
         // NewDBConn no nulo => *Mov() jamas llaman a Base_transactionBegin()
         $sinTransaccion = new stdClass();
 
+        // Las validaciones consultan primero el movimiento / la existencia: se inyecta un conector simulado de solo lectura
+        $propiedadQB = new ReflectionProperty(ControllerBase::class, 'queryBuilder');
+        $propiedadQB->setValue($Control, $this->conectorSimulado());
+
         /*====================================*/
         // insertMov: validaciones
         /*====================================*/
         $arrInsert = [
-            'insert_movimiento_invalido' => ['idMovimiento' => 0, 'esperado' => 'Movimiento inválido'],
-            'insert_tipo_invalido'       => ['idEstadoIngreso' => 3, 'esperado' => 'Tipo de movimiento inválido'],
-            'insert_bodega_invalida'     => ['idBodegas' => 0, 'esperado' => 'bodega válida'],
+            'insert_movimiento_invalido' => ['idMovimiento' => 0, 'esperado' => 'Movimiento inexistente'],
+            'insert_movimiento_inexistente' => ['idMovimiento' => 999, 'esperado' => 'Movimiento inexistente'],
+            'insert_tipo_invalido'       => ['idEstadoIngreso' => 9, 'esperado' => 'Tipo de movimiento inválido'],
+            'insert_tipo_cero_invalido'  => ['idEstadoIngreso' => 0, 'esperado' => 'Tipo de movimiento inválido'],
+            'insert_traspaso_bodega_ajena'   => ['idEstadoIngreso' => 3, 'idBodegas' => 7, 'esperado' => 'no corresponde al movimiento'],
+            'insert_traspaso_bodegas_iguales' => ['idEstadoIngreso' => 3, 'idMovimiento' => 12, 'idBodegas' => 4, 'esperado' => 'no pueden ser iguales'],
+            'insert_traspaso_sin_bodega_ingreso' => ['idEstadoIngreso' => 3, 'idMovimiento' => 13, 'idBodegas' => 2, 'esperado' => 'bodegas de origen y destino'],
+            'insert_traspaso_producto_invalido' => ['idEstadoIngreso' => 3, 'idProducto' => 0, 'esperado' => 'Producto inválido'],
+            'insert_traspaso_cantidad_invalida' => ['idEstadoIngreso' => 3, 'Number' => 0, 'esperado' => 'mayor que cero'],
+            'insert_bodega_invalida'     => ['idBodegas' => 0, 'esperado' => 'no corresponde al movimiento'],
+            'insert_bodega_no_corresponde' => ['idBodegas' => 2, 'esperado' => 'no corresponde al movimiento'],
             'insert_producto_invalido'   => ['idProducto' => 0, 'esperado' => 'Producto inválido'],
             'insert_cantidad_invalida'   => ['Number' => 0, 'esperado' => 'mayor que cero'],
         ];
@@ -688,14 +837,15 @@ class bodegasMovimientoProductosTesting extends ControllerBase {
 
         /************************************/
         // La clave singular 'idBodega' (error historico de facturacion) no se acepta:
-        // insertMov() unicamente lee 'idBodegas' y debe rechazar el payload sin ella.
+        // insertMov() unicamente lee 'idBodegas' y debe rechazar el payload sin ella
+        // (la bodega 0 no corresponde al movimiento).
         $payloadSingular = $this->payloadProducto();
         unset($payloadSingular['idBodegas']);
         $payloadSingular['idBodega'] = 1;
         $respuesta = $Control->insertMov($payloadSingular, $sinTransaccion);
         $this->addCase($results, 'insert_rechaza_idBodega_singular',
             ($respuesta['code'] ?? 0) === 400
-            && str_contains((string)($respuesta['message'] ?? ''), 'bodega válida'),
+            && str_contains((string)($respuesta['message'] ?? ''), 'no corresponde al movimiento'),
             'insertMov() acepta la clave singular idBodega en vez de exigir idBodegas');
 
         /*====================================*/
@@ -703,12 +853,16 @@ class bodegasMovimientoProductosTesting extends ControllerBase {
         /*====================================*/
         $arrUpdate = [
             'update_registro_invalido'    => ['idExistencia' => 0, 'esperado' => 'Registro inválido'],
-            'update_movimiento_invalido'  => ['idMovimiento' => 0, 'esperado' => 'Movimiento inválido'],
-            'update_tipo_invalido'        => ['idEstadoIngreso' => 3, 'esperado' => 'Tipo de movimiento inválido'],
-            'update_bodega_invalida'      => ['idBodegas' => 0, 'esperado' => 'bodega válida'],
-            'update_producto_invalido'    => ['idProducto' => 0, 'esperado' => 'Producto inválido'],
+            'update_movimiento_invalido'  => ['idMovimiento' => 0, 'esperado' => 'no pertenece al movimiento'],
+            'update_tipo_invalido'        => ['idEstadoIngreso' => 9, 'esperado' => 'Tipo de movimiento inválido'],
+            'update_tipo_cero_invalido'   => ['idEstadoIngreso' => 0, 'esperado' => 'Tipo de movimiento inválido'],
+            'update_traspaso_pata_invalida' => ['idEstadoIngreso' => 3, 'idExistencia' => 5, 'esperado' => 'no corresponde a una pata del traspaso'],
+            'update_traspaso_bodegas_iguales' => ['idEstadoIngreso' => 3, 'idExistencia' => 6, 'idMovimiento' => 12, 'idBodegas' => 4, 'esperado' => 'no pueden ser iguales'],
+            'update_traspaso_cantidad_invalida' => ['idEstadoIngreso' => 3, 'Number' => 0, 'esperado' => 'mayor que cero'],
+            'update_bodega_invalida'      => ['idBodegas' => 0, 'esperado' => 'Se cambio la bodega o producto'],
+            'update_producto_invalido'    => ['idProducto' => 0, 'esperado' => 'Se cambio la bodega o producto'],
             'update_cantidad_invalida'    => ['Number' => 0, 'esperado' => 'mayor que cero'],
-            'update_cantidad_anterior'    => ['NumberOld' => -1, 'esperado' => 'cantidad anterior'],
+            'update_numberold_desfasado'  => ['NumberOld' => 9, 'esperado' => 'Datos modificados fuera de sesión'],
         ];
         foreach ($arrUpdate as $caso => $defecto) {
             $payload = $this->payloadProducto();
@@ -724,6 +878,17 @@ class bodegasMovimientoProductosTesting extends ControllerBase {
                 && str_contains((string)($respuesta['message'] ?? ''), $defecto['esperado']),
                 'updateMov() no rechaza '.$caso.' (code '.($respuesta['code'] ?? 'sin codigo').')');
         }
+
+        // La cantidad anterior negativa solo es alcanzable si la existencia guardada ya es negativa
+        $propiedadQB->setValue($Control, $this->conectorSimulado(-1.0));
+        $payload = $this->payloadProducto();
+        $payload['NumberOld'] = -1;
+        $respuesta = $Control->updateMov($payload, $sinTransaccion);
+        $this->addCase($results, 'update_cantidad_anterior',
+            ($respuesta['code'] ?? 0) === 400
+            && str_contains((string)($respuesta['message'] ?? ''), 'cantidad anterior'),
+            'updateMov() no rechaza una cantidad anterior negativa (code '.($respuesta['code'] ?? 'sin codigo').')');
+        $propiedadQB->setValue($Control, $this->conectorSimulado());
 
         /*====================================*/
         // deleteMov: identificador que no es un ID cifrado
@@ -1017,7 +1182,7 @@ class bodegasMovimientoProductosTesting extends ControllerBase {
         $this->addCase($results, 'tabla_id_cifrado',
             preg_match('/tabProdEdit\(\'[A-Za-z0-9_-]{10,}\'\)/', $html) === 1,
             'la tabla de productos no envia el ID cifrado');
-        $this->addCase($results, 'tabla_escape_entidad', str_contains($this->codigoFuente($rutaTabla), 'addslashes('),
+        $this->addCase($results, 'tabla_escape_entidad', str_contains($this->codigoFuente($this->rutaModulo('../views/'.self::VISTA_BASE.'-Resumen-Productos-UpdateListRows.php')), 'addslashes('),   // filas en el parcial (ADR-0022)
             'la tabla de productos no escapa el nombre de la entidad');
 
         /*====================================*/

@@ -237,7 +237,6 @@ class informeProductosTesting extends ControllerBase {
             'BASE'      => '/admin',
             'UserData' => [
                 'MainPathUrl'          => '/admin/public/upload/',
-                'KanbanTareasUsoTareas' => 1,
                 'sistemaModalSubtitle' => 1,
                 'sistemaModalCloseBTN' => 2,
             ],
@@ -251,28 +250,13 @@ class informeProductosTesting extends ControllerBase {
             'Fnc_WidgetsCommon' => new UIWidgetsCommon(),
             'Fnc_WidgetsViews'  => new UIWidgetsViews(),
             'rowData' => [
-                'PrioridadColor'     => '1',
-                'PrioridadNombre'    => 'Alta',
-                'KanbanColor'        => '3',
-                'KanbanEstado'       => 'Pendiente',
-                'EstadoCierreColor'  => '5',
-                'EstadoCierreNombre' => 'Abierto',
-                'Fecha'              => '2026-01-02',
-                'Titulo'             => 'Titulo de impresion',
-                'Descripcion'        => 'Descripcion de impresion',
+                'idProducto'     => 3,
+                'ProductoCodigo' => 'P-01',
+                'ProductoNombre' => 'Producto Demo',
+                'StockMinimo'    => 10,
+                'StockActual'    => 5,
+                'FechaRegistro'  => '2026-01-02',
             ],
-            'arrTareas' => [[
-                'Tarea'        => 'Tarea de prueba',
-                'Trabajo'      => 'Trabajo de prueba',
-                'EstadoColor'  => '1',
-                'EstadoIcon'   => 'bi-check2',
-                'EstadoNombre' => 'Hecha',
-            ]],
-            'arrParticipantes' => [[
-                'idParticipantes' => 1,
-                'UsuarioNombre'   => 'Victor Reyes',
-                'UsuarioImg'      => '',
-            ]],
         ];
     }
 
@@ -448,7 +432,7 @@ class informeProductosTesting extends ControllerBase {
             preg_match("/'idLevelLimit'\s*=>\s*'1'/", $bloque) === 1,
             'la transaccion del informe no esta limitada a solo ver');
         $this->addCase($results, 'controlador_registrado',
-            str_contains($instalador, "\$RutaController .= ',\"".self::CONTROLADOR."\"';"),
+            str_contains($instalador, "\$RutaController .= ',".self::CONTROLADOR."';"),
             'el controlador no entra en la lista RutaController() del instalador');
 
         /************************************/
@@ -839,14 +823,18 @@ class informeProductosTesting extends ControllerBase {
             $this->rutaModulo('../views'));
 
         $this->addCase($results, 'print_render', $html !== '', 'la pantalla de impresion no produjo HTML');
-        $this->addCase($results, 'print_contenedor', str_contains($html, 'kanban-container'),
-            'la impresion no monta el contenedor comun');
-        $this->addCase($results, 'print_titulo', str_contains($html, 'Titulo de impresion'),
-            'la impresion no pinta el titulo');
-        $this->addCase($results, 'print_tareas', str_contains($html, 'Tarea de prueba'),
-            'la impresion no pinta las tareas asociadas');
-        $this->addCase($results, 'print_participantes', str_contains($html, 'Victor Reyes'),
-            'la impresion no pinta los participantes');
+        $this->addCase($results, 'print_contenedor', str_contains($html, 'stock-container'),
+            'la impresion no monta el contenedor comun de stock');
+        $this->addCase($results, 'print_titulo', str_contains($html, 'Producto: Producto Demo') && str_contains($html, 'P-01 - Stock Actual'),
+            'la impresion no pinta el producto y su codigo');
+        $this->addCase($results, 'print_stock_actual', str_contains($html, 'Stock Actual:</strong> 5 unid.'),
+            'la impresion no pinta el stock actual del producto');
+        $this->addCase($results, 'print_stock_minimo', str_contains($html, 'Stock M') && str_contains($html, 'nimo:</strong> 10 unid.'),
+            'la impresion no pinta el stock minimo del producto');
+        $this->addCase($results, 'print_stock_bajo', str_contains($html, 'badge-sp1-stock-bajo') && !str_contains($html, 'badge-sp1-stock-ok'),
+            'la impresion debe marcar stock bajo cuando el stock actual (5) es menor que el minimo (10)');
+        $this->addCase($results, 'print_fecha', str_contains($html, '02-01-2026'),
+            'la impresion no normaliza la fecha de registro con fechaEstandar()');
 
         /************************************/
         // Retorno los datos

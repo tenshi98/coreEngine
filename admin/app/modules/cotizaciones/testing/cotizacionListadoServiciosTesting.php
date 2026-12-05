@@ -171,6 +171,7 @@ class cotizacionListadoServiciosTesting extends ControllerBase {
                 'UserType'             => 2,
             ],
             'UserAccess'       => ['LevelAccess' => $nivel, 'RouteAccess' => self::RUTA_WEB],
+            'moreId'           => 'idCifradoPrueba',   // el controlador lo entrega para la carga incremental (data-more-url)
             'Fnc_FormInputs'   => new UIFormInputs(),
             'Fnc_Codification' => new FunctionsSecurityCodification(),
             'Fnc_DataNumbers'  => new FunctionsDataNumbers(),
@@ -335,7 +336,7 @@ class cotizacionListadoServiciosTesting extends ControllerBase {
         $this->addCase($results, 'consultas_limite', str_contains($codigo, 'ConfigAPP::APP["N_MaxItems"]'),
             'los catalogos (New y GetID) no acotan el numero de filas');
         $this->addCase($results, 'listado_carga_incremental', substr_count($codigo, "'limit'   => \$page['limit']") === 1 && str_contains($codigo, '$this->getPageParams()')
-            && str_contains($codigo, '$this->sliceMore(') && str_contains($codigo, "header('X-Has-More: ") && str_contains($codigo, "'-UpdateListRows.php'"),
+            && str_contains($codigo, '$this->sliceMore(') && str_contains($codigo, "header('X-Has-More: ") && str_contains($codigo, "-UpdateListRows.php'"),
             'el listado debe acotar las filas con la carga incremental (limit $page, getPageParams, sliceMore, X-Has-More y -UpdateListRows)');
 
         /************************************/
@@ -418,8 +419,8 @@ class cotizacionListadoServiciosTesting extends ControllerBase {
             'Insert/Update/Delete deben abrir transaccion');
         $this->addCase($results, 'transaccion_commit', substr_count($codigo, 'Base_transactionCommit()') === 3,
             'Insert/Update/Delete deben confirmar la transaccion');
-        $this->addCase($results, 'transaccion_rollback', substr_count($codigo, 'Base_transactionRollback()') === 3,
-            'se esperaban 3 rollback C intactos (Insert, Update, Delete)');
+        $this->addCase($results, 'transaccion_rollback', substr_count($codigo, 'Base_transactionRollback()') === 10,
+            'se esperaban 10 Base_transactionRollback() explicitos (Insert 3, Update 3 y Delete 4: uno por cada paso que puede fallar)');
         $this->addCase($results, 'recalculo_montos', substr_count($codigo, '->updateCotizacion(3,') === 3,
             'Insert/Update/Delete deben recalcular montos con updateCotizacion(3, ...)');
         $this->addCase($results, 'recalculo_misma_conexion', substr_count($codigo, '$this->getDBConn())') === 3,
@@ -432,12 +433,14 @@ class cotizacionListadoServiciosTesting extends ControllerBase {
         /*====================================*/
         $this->addCase($results, 'respuesta_exito', substr_count($codigo, 'Response::success(') === 3,
             'se esperaban 3 Response::success() (Insert, Update y Delete)');
-        $this->addCase($results, 'respuesta_405', substr_count($codigo, "Response::error('Error en el Request Method', 405)") === 2,
-            'Update() y Delete() deben responder 405 ante un verbo incorrecto');
+        $this->addCase($results, 'respuesta_405', substr_count($codigo, "Response::error('Error en el Request Method', 405)") === 3,
+            'Insert(), Update() y Delete() deben responder 405 ante un verbo incorrecto');
         $this->addCase($results, 'respuesta_400', substr_count($codigo, "Response::error('Registro inválido', 400)") >= 4,
             'los metodos con ID cifrado deben responder 400 ante un ID invalido');
-        $this->addCase($results, 'respuesta_500', substr_count($codigo, 'failOperation(') === 4,
-            'los fallos de base de datos deben responder 500 controlado');
+        $this->addCase($results, 'respuesta_500', substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500, ") === 7,
+            'se esperaban 7 respuestas 500 controladas tras rollback (Insert 2, Update 2 y Delete 3)');
+        $this->addCase($results, 'respuesta_400_validacion', substr_count($codigo, "Response::error('Datos inválidos', 400, ") === 4,
+            'se esperaban 4 respuestas 400 con el detalle de validacion previas al 500 de base de datos');
 
         /************************************/
         // Retorno los datos
@@ -502,7 +505,7 @@ class cotizacionListadoServiciosTesting extends ControllerBase {
         // Desinstalacion: el sub-recurso debe estar en RutaController()
         /*====================================*/
         $instalador = $this->codigoFuente($this->rutaModulo('../installer/cotizacionInstaller.php'));
-        $this->addCase($results, 'instalador_desinstala_subrecurso', str_contains($instalador, '"cotizacionListadoServicios"'),
+        $this->addCase($results, 'instalador_desinstala_subrecurso', str_contains($instalador, "\$RutaController .= ',cotizacionListadoServicios';"),
             'RutaController() no lista cotizacionListadoServicios y dejaria rutas huerfanas al desinstalar');
 
         /************************************/

@@ -366,7 +366,7 @@ class kanbanTrabajosTesting extends ControllerBase {
         $this->addCase($results, 'listall_maneja_fallo',
             substr_count($codigo, 'showError(1, $f3, $result)') === 1
             && str_contains($codigo, 'mergeResponses([$arrList,$arrEstado])')
-            && str_contains($codigo, "if(\$arrList['status'] && \$arrEstado['status'])"),
+            && str_contains($codigo, "if(\$arrList['status'] === true && \$arrEstado['status'] === true)"),
             'listAll() debe comprobar el status de sus dos consultas y usar showError(1)/mergeResponses()');
         $this->addCase($results, 'fragmentos_manejan_fallo',
             substr_count($codigo, 'showError(2, $f3, $result)') === 3 && substr_count($codigo, 'mergeResponses(') === 4
@@ -407,8 +407,8 @@ class kanbanTrabajosTesting extends ControllerBase {
             'UpdateList() no filtra por idEstado');
         $this->addCase($results, 'busqueda_campo_relativo', str_contains($codigo, "\$WhereData_string  = 'Nombre';"),
             'UpdateList() no filtra por Nombre');
-        $this->addCase($results, 'busqueda_valida_fechas', str_contains($codigo, 'searchValidateDates(') && str_contains($codigo, 'Response::error($RespDataBetween, 500)'),
-            'UpdateList() no valida las fechas con searchValidateDates() ni responde 500');
+        $this->addCase($results, 'busqueda_valida_fechas', str_contains($codigo, 'searchValidateDates(') && str_contains($codigo, 'Response::error($RespDataBetween, 400)'),
+            'UpdateList() no valida las fechas con searchValidateDates() ni responde 400');
         $this->addCase($results, 'busqueda_where_preparado', substr_count($codigo, '$this->searchWhere(') === 3 && substr_count($codigo, "'kanban_trabajos', ") === 3,
             'UpdateList() no construye el WHERE con los tres tipos de searchWhere() sobre kanban_trabajos');
         $this->addCase($results, 'busqueda_params', str_contains($codigo, "'params'  => \$whereParams") && str_contains($codigo, "'where'   => \$whereInt"),
@@ -440,7 +440,7 @@ class kanbanTrabajosTesting extends ControllerBase {
     /**
      * Verifica `Insert`, `Update` y `Delete` SIN ejecutarlos: verbo HTTP, chequeo de datos,
      * campos obligatorios y unicos, delimitacion por idTrabajo y respuestas al cliente. El
-     * CRUD envuelve cada escritura en una transaccion Base_transactionBegin/Commit; los fallos pasan a failOperation.
+     * CRUD envuelve cada escritura en una transaccion Base_transactionBegin/Commit; los fallos revierten con Base_transactionRollback() y responden 500 con Response::error().
      *
      * @return array Resultado por caso
      */
@@ -517,11 +517,12 @@ class kanbanTrabajosTesting extends ControllerBase {
             substr_count($codigo, 'Base_transactionCommit()') === 3,
             'Insert/Update/Delete deben confirmar la transaccion');
         $this->addCase($results, 'transaccion_rollback',
-            substr_count($codigo, 'Base_transactionRollback()') === 0,
-            'Insert/Update/Delete deben revertir la transaccion ante el fallo de la Base');
+            substr_count($codigo, 'Base_transactionRollback()') === 6,
+            'Insert/Update/Delete deben revertir la transaccion ante el fallo de la Base y de la confirmacion (6 rollback)');
         $this->addCase($results, 'transaccion_rollback_antes_de_error',
-            substr_count($codigo, 'failOperation(') >= 3,
-            'cada punto de fallo de Base debe invocar failOperation');
+            substr_count($codigo, 'Base_transactionRollback();') === 6
+            && substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500,") === substr_count($codigo, 'Base_transactionRollback();') + 1,
+            'cada punto de fallo de escritura debe revertir y responder 500 con Response::error() (la comprobacion de uso responde 500 sin transaccion)');
         $this->addCase($results, 'transaccion_commit_antes_de_exito',
             strpos($codigo, 'Base_transactionCommit()') < strpos($codigo, 'Response::success('),
             'la confirmacion debe ocurrir antes de responder con exito');
@@ -536,8 +537,8 @@ class kanbanTrabajosTesting extends ControllerBase {
         $this->addCase($results, 'insert_verbo_post',
             strpos($codigo, "REQUEST_METHOD'] !== 'POST'") !== false && strpos($codigo, "REQUEST_METHOD'] !== 'POST'") < strpos($codigo, '$this->Base_insert('),
             'Insert() debe validar el verbo HTTP POST antes de escribir');
-        $this->addCase($results, 'respuesta_500', substr_count($codigo, 'failOperation(') === 4,
-            'se esperaban 4 puntos failOperation (Insert, Update, Delete y la comprobacion de uso)');
+        $this->addCase($results, 'respuesta_500', substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500,") === 7,
+            'se esperaban 7 respuestas 500 con Response::error() (escritura y confirmacion en Insert, Update y Delete, mas la comprobacion de uso)');
 
         /*====================================*/
         // Delete: no se borra un trabajo asignado a subtareas
@@ -589,7 +590,7 @@ class kanbanTrabajosTesting extends ControllerBase {
         $esperadas = [
             'listado'     => ['1 '.self::RUTA_WEB_LISTADO, 'kanbanTrabajos->listAll',    1],
             'busqueda'    => ['2 '.self::RUTA_WEB_SEARCH,  'kanbanTrabajos->UpdateList', 1],
-            'actualizar'  => ['1 '.self::RUTA_WEB_UPDLIST, 'kanbanTrabajos->UpdateList', 2],
+            'actualizar'  => ['1 '.self::RUTA_WEB_UPDLIST, 'kanbanTrabajos->UpdateList', 1],
             'ver'         => ['1 '.self::RUTA_WEB_VIEW,    'kanbanTrabajos->View',       1],
             'getid'       => ['1 '.self::RUTA_WEB_GETID,   'kanbanTrabajos->GetID',      2],
             'crear'       => ['2 '.self::RUTA_WEB,         'kanbanTrabajos->Insert',     3],
@@ -638,7 +639,7 @@ class kanbanTrabajosTesting extends ControllerBase {
         $this->addCase($results, 'instalador_trabajos_nivel_completo',
             (bool)preg_match("/'idLevelLimit'\s*=>\s*'4',[^\n]*\n\s*'RutaWeb'\s*=>\s*'".preg_quote(self::RUTA_WEB, '/')."'/", $instalador),
             'el permiso de trabajos debe tener nivel limite 4 (ver/editar/crear/borrar)');
-        $this->addCase($results, 'instalador_desinstala_trabajos', str_contains($instalador, '"kanbanTrabajos"'),
+        $this->addCase($results, 'instalador_desinstala_trabajos', (bool)preg_match("/\\\$RutaController\\s*\\.?=\\s*'[,]?kanbanTrabajos'/", $instalador),
             'RutaController() no lista kanbanTrabajos y dejaria rutas huerfanas al desinstalar');
 
         /*====================================*/

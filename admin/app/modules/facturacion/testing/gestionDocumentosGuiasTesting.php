@@ -321,10 +321,10 @@ class gestionDocumentosGuiasTesting extends ControllerBase {
             $this->addCase($results, 'vista_'.$metodo, str_contains($codigo, "\$this->controllerName.'-Resumen-Guias-".$sufijo.".php'"),
                 $metodo.'() no instancia la vista '.self::VISTA_BASE.'-'.$sufijo);
         }
-        $this->addCase($results, 'tipoview_modal', substr_count($codigo, 'showVista(2,') === 2,
-            'las dos vistas deben servirse como modal/parcial con showVista(2,)');
-        $this->addCase($results, 'rutavista_resuelta', substr_count($codigo, 'returnRutaVista(__DIR__') === 2,
-            'las vistas no resuelven su ruta con returnRutaVista()');
+        $this->addCase($results, 'tipoview_modal', substr_count($codigo, 'showVista(2,') === 3,
+            'se esperaban 3 showVista(2,) (New, UpdateList con fragmento de filas y UpdateList con tabla completa)');
+        $this->addCase($results, 'rutavista_resuelta', substr_count($codigo, 'returnRutaVista(__DIR__') === 3,
+            'se esperaban 3 returnRutaVista(__DIR__) (una por cada showVista) y las vistas no resuelven su ruta con returnRutaVista()');
         $this->addCase($results, 'errores_showerror', substr_count($codigo, 'showError(2, $f3, $result)') === 2,
             'las vistas no manejan el fallo de consulta con showError()');
         $this->addCase($results, 'fallback_mergeresponses', substr_count($codigo, 'mergeResponses(') === 2,
@@ -435,8 +435,8 @@ class gestionDocumentosGuiasTesting extends ControllerBase {
             'Insert y Delete deben abrir transaccion');
         $this->addCase($results, 'transaccion_commit', substr_count($codigo, 'Base_transactionCommit()') === 2,
             'Insert y Delete deben confirmar la transaccion');
-        $this->addCase($results, 'transaccion_rollback', substr_count($codigo, 'Base_transactionRollback()') === 2,
-            'quedan 2 rollback C intactos; el resto de fallos usa failOperation');
+        $this->addCase($results, 'transaccion_rollback', substr_count($codigo, 'Base_transactionRollback()') === 7,
+            'se esperaban 7 Base_transactionRollback() explicitos (Insert 3: Base_insert, updateFact y commit; Delete 4: lectura previa, Base_delete, updateFact y commit)');
         $this->addCase($results, 'recalculo_insert',
             str_contains($codigo, "updateFact(2, \$_POST['idFacturacion'], \$this->getDBConn(), 2, \$_POST['idFacturacionRel'])"),
             'Insert() debe recalcular el documento marcando la guia como asociada (estado de pago 2)');
@@ -453,12 +453,14 @@ class gestionDocumentosGuiasTesting extends ControllerBase {
         /*====================================*/
         $this->addCase($results, 'respuesta_exito', substr_count($codigo, 'Response::success(') === 2,
             'se esperaban 2 Response::success() (Insert y Delete)');
-        $this->addCase($results, 'respuesta_405', substr_count($codigo, "Response::error('Error en el Request Method', 405)") === 1,
-            'Delete() debe responder 405 ante un verbo incorrecto');
+        $this->addCase($results, 'respuesta_405', substr_count($codigo, "Response::error('Error en el Request Method', 405)") === 2,
+            'Insert() y Delete() deben responder 405 ante un verbo incorrecto');
         $this->addCase($results, 'respuesta_400', substr_count($codigo, "Response::error('Registro inválido', 400)") === 3,
             'New, UpdateList y Delete deben responder 400 ante un ID invalido');
-        $this->addCase($results, 'respuesta_500', substr_count($codigo, 'failOperation(') === 3,
-            'se esperaban 3 puntos failOperation (Insert 1 y Delete 2)');
+        $this->addCase($results, 'respuesta_500', substr_count($codigo, "Response::error('Error al operar con la Base de Datos', 500, ") === 5,
+            'se esperaban 5 respuestas 500 controladas tras rollback (Insert 2 y Delete 3)');
+        $this->addCase($results, 'respuesta_400_validacion', substr_count($codigo, "Response::error('Datos inválidos', 400, ") === 3,
+            'se esperaban 3 respuestas 400 con el detalle de validacion (Insert 1 y Delete 2) antes del 500 de base de datos');
         $this->addCase($results, 'respuesta_delegada', substr_count($codigo, 'Response::error($ResponseGestionDoc[\'message\'], $ResponseGestionDoc[\'code\']') === 2,
             'Insert y Delete deben propagar el codigo y mensaje de updateFact()');
         $this->addCase($results, 'id_descifrado_vistas', substr_count($codigo, "encryptDecrypt('decrypt', \$params['id'])") === 2,
@@ -549,7 +551,7 @@ class gestionDocumentosGuiasTesting extends ControllerBase {
         // Desinstalacion: el sub-recurso debe estar en RutaController()
         /*====================================*/
         $instalador = $this->codigoFuente($this->rutaModulo('../installer/gestionDocumentosInstaller.php'));
-        $this->addCase($results, 'instalador_desinstala_subrecurso', str_contains($instalador, "\$RutaController .= ',\"gestionDocumentosGuias\"'"),
+        $this->addCase($results, 'instalador_desinstala_subrecurso', str_contains($instalador, "\$RutaController .= ',gestionDocumentosGuias';"),
             'RutaController() no lista gestionDocumentosGuias y dejaria rutas huerfanas al desinstalar');
 
         /************************************/
@@ -834,8 +836,8 @@ class gestionDocumentosGuiasTesting extends ControllerBase {
         // Vistas involucradas
         /*====================================*/
         $arrVistas = glob($this->rutaModulo('../views/'.self::VISTA_BASE.'-*.php')) ?: [];
-        $this->addCase($results, 'hay_vistas', count($arrVistas) === 2,
-            'se esperaban 2 vistas de guias y se encontraron '.count($arrVistas));
+        $this->addCase($results, 'hay_vistas', count($arrVistas) === 3,
+            'se esperaban 3 vistas de guias (formNew, UpdateList y UpdateListRows) y se encontraron '.count($arrVistas));
         foreach ($arrVistas as $ruta) {
             $nombre = basename($ruta);
             $codigo = $this->codigoFuente($ruta);

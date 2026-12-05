@@ -320,8 +320,8 @@ class informeCotizacionTesting extends ControllerBase {
             'UpdateList() no filtra por rango de fechas');
         $this->addCase($results, 'busqueda_valida_fechas', str_contains($codigo, 'searchValidateDates('),
             'UpdateList() no valida las fechas con searchValidateDates()');
-        $this->addCase($results, 'busqueda_fechas_500', str_contains($codigo, 'Response::error($RespDataBetween, 500)'),
-            'UpdateList() no responde 500 ante fechas invalidas');
+        $this->addCase($results, 'busqueda_fechas_invalidas_400', str_contains($codigo, 'Response::error($RespDataBetween, 400)'),
+            'UpdateList() no responde 400 (entrada invalida) ante fechas invalidas');
         $this->addCase($results, 'busqueda_where_preparado', substr_count($codigo, '$this->searchWhere(') === 3,
             'UpdateList() no construye el WHERE con los tres tipos de searchWhere()');
         $this->addCase($results, 'busqueda_tabla', str_contains($codigo, "'table'   => 'cotizacion_listado'"),
@@ -419,7 +419,7 @@ class informeCotizacionTesting extends ControllerBase {
         $this->addCase($results, 'instalador_informe_solo_ver',
             (bool)preg_match("/'idLevelLimit'\s*=>\s*'1',\s*\/\/ Solo Ver\s*\n\s*'RutaWeb'\s*=>\s*'".preg_quote(self::RUTA_WEB, '/')."'/", $instalador),
             'el permiso del informe debe ser de nivel limite 1 (solo ver)');
-        $this->addCase($results, 'instalador_desinstala_informe', str_contains($instalador, '"informeCotizacion"'),
+        $this->addCase($results, 'instalador_desinstala_informe', str_contains($instalador, "\$RutaController .= ',informeCotizacion';"),
             'RutaController() no lista informeCotizacion y dejaria rutas huerfanas al desinstalar');
 
         /************************************/
@@ -603,7 +603,7 @@ class informeCotizacionTesting extends ControllerBase {
         $otro['arrList'][0]['EntidadesRazonSocial'] = 'No Debe Aparecer SpA';
         $tablaOtro = $this->renderizarVista($rutaTabla, $otro, $BASE, $f3);
         $this->addCase($results, 'tabla_tipo_entidad_desconocido',
-            $tablaOtro !== '' && !str_contains($tablaOtro, 'No Debe Aparecer SpA') && !str_contains($tablaOtro, 'Prueba, Ana') && str_contains($tablaOtro, '<td>'.chr(10).'                                                -'),
+            $tablaOtro !== '' && !str_contains($tablaOtro, 'No Debe Aparecer SpA') && !str_contains($tablaOtro, 'Prueba, Ana') && preg_match('#<td>\s*-\s*</td>#', $tablaOtro) === 1,
             'un idTipoEntidad distinto de 1 y 2 debe mostrar "-" y no un valor indefinido o arrastrado');
 
         /************************************/

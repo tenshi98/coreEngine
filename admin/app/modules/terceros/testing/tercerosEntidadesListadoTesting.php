@@ -6,7 +6,7 @@
  * Class tercerosEntidadesListadoTesting
  *
  * Pruebas del modulo `terceros` - controlador `tercerosEntidadesListado` (listado de clientes:
- * consulta, filtro, resumen y edicion de datos basicos).
+ * consulta, filtro, resumen).
  *
  * Convenciones del sistema de testeos:
  *  - Toda prueba es un metodo publico que termina en "Test" (las descubre automaticamente
@@ -16,10 +16,18 @@
  *    los textos de los casos correctos NO deben contener las palabras 'error', 'fail' ni 'fallo'.
  *  - Si el metodo declara parametros, el runner le inyecta la instancia de F3.
  *
- * Alcance: pruebas NO destructivas. `Update()` escribe en base de datos y termina en
- * `Response::success()`/`Response::error()` (que ejecutan `exit`); por eso NO se invoca: se
- * verifica por reflexion y por lectura del fuente. `InstallModule()`/`UninstallModule()` del
- * instalador tampoco se ejecutan: solo se lee `getRouteDefinitions()` sin conexion a BD.
+ * Edicion de cliente RETIRADA: el controlador ya no tiene `Update()`, `ResumenUpdate()` ni
+ * `dataCheck()`, el instalador registra 5 rutas (listAll, search, updateList, view/@id y
+ * resumen/@id) y `Resumen()`/`-Resumen.php` solo muestran el resumen y las pestanas de planes,
+ * usuarios y maquinas. Los casos de esa funcionalidad se retiraron de la suite.
+ *
+ * Cobertura: estructura del modulo, contrato de los metodos de vista (`listAll`, `UpdateList`,
+ * `View`, `Resumen`), ausencia de escritura/alta/borrado, ID cifrado, rutas del instalador,
+ * permisos de sesion, render de las vistas con datos sinteticos, logica pura (cifrado e
+ * `isValidDecrypted`), seguridad estatica y coherencia de niveles del filtro.
+ *
+ * Alcance: pruebas NO destructivas. `InstallModule()`/`UninstallModule()` del instalador no se
+ * ejecutan: solo se lee `getRouteDefinitions()` sin conexion a BD.
  *
  * Nota: las vistas del modulo comparten el prefijo `tercerosEntidadesListado-` con los
  * sub-controladores (Planes, Usuarios, Maquinas...). Por eso las pruebas de seguridad usan una
@@ -38,11 +46,10 @@ class tercerosEntidadesListadoTesting extends ControllerBase {
     private const RUTA_WEB         = 'serviciosTerceros/entidades/listado';
     private const RUTA_WEB_LISTADO = 'serviciosTerceros/entidades/listado/listAll';
     private const RUTA_WEB_SEARCH  = 'serviciosTerceros/entidades/listado/search';
-    private const RUTA_WEB_UPDATE  = 'serviciosTerceros/entidades/listado/update';
     // Niveles de permiso del catalogo (1=ver, 2=editar, 3=crear, 4=borrar)
     private const NIVELES          = [1, 2, 3, 4];
     // Vistas propias de este controlador (el prefijo es compartido con los sub-controladores)
-    private const VISTAS_PROPIAS   = ['List', 'UpdateList', 'UpdateListRows', 'View', 'Resumen', 'Resumen-Update', 'formSearch'];
+    private const VISTAS_PROPIAS   = ['List', 'UpdateList', 'UpdateListRows', 'View', 'Resumen', 'formSearch'];
 
     /*******************************************************************/
     // Constructor
@@ -67,13 +74,6 @@ class tercerosEntidadesListadoTesting extends ControllerBase {
     }
 
     /*******************************************************************/
-    // Indica si la clase finfo esta disponible en el servidor
-    /*******************************************************************/
-    private function finfoDisponible(): bool{
-        return class_exists('finfo');
-    }
-
-    /*******************************************************************/
     // Ruta absoluta dentro del modulo (la carpeta testing/ es la base)
     /*******************************************************************/
     private function rutaModulo(string $sub = ''): string{
@@ -85,6 +85,16 @@ class tercerosEntidadesListadoTesting extends ControllerBase {
     /*******************************************************************/
     private function codigoFuente(string $ruta): string{
         return is_file($ruta) ? (string)file_get_contents($ruta) : '';
+    }
+
+    /*******************************************************************/
+    // El instalador lista el controlador en RutaController() (cadena CSV)
+    /*******************************************************************/
+    private function instaladorListaControlador(string $instalador, string $controlador): bool{
+        if (!preg_match('/function\s+RutaController\s*\(\)\s*\{(.*?)return\s+\$RutaController/s', $instalador, $m)) {
+            return false;
+        }
+        return preg_match('/[\'"],?'.preg_quote($controlador, '/').'[\'"]/', $m[1]) === 1;
     }
 
     /*******************************************************************/
@@ -215,7 +225,6 @@ class tercerosEntidadesListadoTesting extends ControllerBase {
                 'entidadesListadoUsoPlanes'    => $planes,
                 'entidadesListadoUsoUsuarios'  => $usuarios,
                 'entidadesListadoUsoMaquinas'  => $maquinas,
-                'entidadesListadoUsoPassword'  => 2,
             ],
             'UserAccess'      => ['LevelAccess' => $nivel, 'RouteAccess' => self::RUTA_WEB],
             'Fnc_FormInputs'    => new UIFormInputs(),
@@ -397,12 +406,6 @@ class tercerosEntidadesListadoTesting extends ControllerBase {
         $this->addCase($results, 'constructor_padre', str_contains($codigo, 'parent::__construct($DB_conn_1, $queryBuilder, $checkData)'),
             'el constructor no delega en ControllerBase');
 
-        /*====================================*/
-        // Soporte de deteccion de tipos de archivo (subida de imagen Direccion_img)
-        /*====================================*/
-        $this->addCase($results, 'entorno_finfo', $this->finfoDisponible(),
-            'la extension finfo no esta disponible para validar tipos de archivo');
-
         /************************************/
         // Retorno los datos
         return $results;
@@ -414,7 +417,7 @@ class tercerosEntidadesListadoTesting extends ControllerBase {
     /******************************************************************************/
     /**
      * Verifica el contrato de los metodos que devuelven HTML (`listAll`, `UpdateList`,
-     * `View`, `Resumen`, `ResumenUpdate`): existencia, visibilidad, firma y uso de
+     * `View`, `Resumen`): existencia, visibilidad, firma y uso de
      * `showVista()`/`returnRutaVista()`/`getUserData()`, evaluados sobre el cuerpo de cada metodo.
      *
      * @return array Resultado por caso
@@ -431,7 +434,6 @@ class tercerosEntidadesListadoTesting extends ControllerBase {
             'UpdateList'    => [1, 1],
             'View'          => [2, 2],
             'Resumen'       => [2, 2],
-            'ResumenUpdate' => [2, 2],
         ];
         foreach ($arrMetodos as $metodo => $parametros) {
             $this->firmaMetodo($results, $metodo, $parametros[0], $parametros[1]);
@@ -444,7 +446,6 @@ class tercerosEntidadesListadoTesting extends ControllerBase {
         $this->contratoPresentacion($results, 'UpdateList', "\$this->controllerName.'-UpdateList.php'", '2');
         $this->contratoPresentacion($results, 'View', "\$this->controllerName.'-View.php'", '2');
         $this->contratoPresentacion($results, 'Resumen', "\$this->controllerName.'-Resumen.php'", '1');
-        $this->contratoPresentacion($results, 'ResumenUpdate', "\$this->controllerName.'-Resumen-Update.php'", '2');
 
         /*====================================*/
         // listAll: metadatos de la pagina y catalogos del filtro
@@ -471,29 +472,6 @@ class tercerosEntidadesListadoTesting extends ControllerBase {
         }
 
         /*====================================*/
-        // Resumen: entrega los datos y catalogos que necesita el formulario de edicion
-        /*====================================*/
-        $resumen = $this->cuerpoMetodo('Resumen');
-        foreach (['arrEstado', 'arrSector', 'arrSexo', 'arrTipoEntidad', 'arrCiudad', 'arrComuna'] as $clave) {
-            $this->addCase($results, 'resumen_entrega_'.$clave, str_contains($resumen, "'".$clave."'"),
-                'Resumen() no entrega '.$clave.' a la vista');
-        }
-        $this->addCase($results, 'resumen_fallback_catalogos',
-            str_contains($resumen, 'mergeResponses([$rowData,$arrEstado,$arrSector,$arrSexo,$arrTipoEntidad,$arrCiudad,$arrComuna])'),
-            'Resumen() no agrupa los errores de los catalogos con mergeResponses()');
-        $columnasEdicion = ['Rut', 'Direccion', 'FNacimiento', 'Email', 'Fono1', 'Fono2', 'Web', 'Giro', 'RepLegalNombre', 'RepLegalRut',
-                            'RepLegalEmail', 'RepLegalFono1', 'RepLegalFono2', 'Social_X', 'Social_Facebook', 'Social_Instagram',
-                            'Social_Linkedin', 'idEstado', 'idSector', 'idSexo', 'idTipo', 'idTipoEntidad', 'idCiudad', 'idComuna'];
-        $faltantes = [];
-        foreach ($columnasEdicion as $columna) {
-            if (!str_contains($resumen, 'entidades_listado.'.$columna.',')) {
-                $faltantes[] = $columna;
-            }
-        }
-        $this->addCase($results, 'resumen_columnas_edicion', $faltantes === [],
-            'Resumen() no consulta las columnas: '.implode(',', $faltantes));
-
-        /*====================================*/
         // UpdateList: el filtro y el limite al tipo cliente se combinan
         /*====================================*/
         $updateList = $this->cuerpoMetodo('UpdateList');
@@ -513,9 +491,9 @@ class tercerosEntidadesListadoTesting extends ControllerBase {
         // View: los datos de planes y usuarios dependen de permisos del usuario
         /*====================================*/
         $view = $this->cuerpoMetodo('View');
-        $this->addCase($results, 'view_permiso_planes', str_contains($view, '$arrUserData["entidadesListadoUsoPlanes"]==2'),
+        $this->addCase($results, 'view_permiso_planes', str_contains($view, '$arrUserData["entidadesListadoUsoPlanes"] === 2'),
             'View() no condiciona los planes al permiso entidadesListadoUsoPlanes');
-        $this->addCase($results, 'view_permiso_usuarios', str_contains($view, '$arrUserData["entidadesListadoUsoUsuarios"]==2'),
+        $this->addCase($results, 'view_permiso_usuarios', str_contains($view, '$arrUserData["entidadesListadoUsoUsuarios"] === 2'),
             'View() no condiciona los usuarios al permiso entidadesListadoUsoUsuarios');
         $this->addCase($results, 'view_sin_permiso_vacio',
             substr_count($view, "['data']   = [];") >= 2,
@@ -534,90 +512,15 @@ class tercerosEntidadesListadoTesting extends ControllerBase {
     /*                         CONTROLADOR: ESCRITURA                             */
     /******************************************************************************/
     /**
-     * Verifica el contrato de `Update()` (unico metodo de escritura del controlador) SIN
-     * ejecutarlo: termina en `Response::*()` (que hace `exit`) y escribe en base de datos.
-     * Se comprueba firma, verbo HTTP, chequeo de datos, transaccion y manejo de la imagen.
-     * Tambien se verifica que el controlador NO exponga Insert/Delete (el alta y el borrado
-     * no pertenecen a este modulo).
+     * Verifica que el controlador NO exponga metodos de escritura (`Insert`, `Delete`, `delFiles`;
+     * la edicion de cliente `Update()` fue retirada: ya no existe `Update()`, `ResumenUpdate()` ni
+     * `dataCheck()`) y que `View`/`Resumen` descifren y validen el identificador antes de consultar.
      *
      * @return array Resultado por caso
      */
     public function controladorEscrituraTest(){
 
         $results = [];
-
-        /*====================================*/
-        // Firma de Update
-        /*====================================*/
-        $this->firmaMetodo($results, 'Update', 0, 0);
-        $update = $this->cuerpoMetodo('Update');
-
-        /*====================================*/
-        // Verbo HTTP y respuesta de verbo invalido
-        /*====================================*/
-        $this->addCase($results, 'update_verbo_post', str_contains($update, "REQUEST_METHOD'] !== 'POST'"),
-            'Update() no valida el verbo HTTP POST');
-        $this->addCase($results, 'update_verbo_405', str_contains($update, "Response::error('Error en el Request Method', 405)"),
-            'Update() no responde 405 ante un verbo invalido');
-
-        /*====================================*/
-        // Chequeo de datos y definicion de la escritura
-        /*====================================*/
-        $this->addCase($results, 'update_datacheck', str_contains($update, '$this->dataCheck($_POST)'),
-            'Update() no construye el DataCheck con dataCheck($_POST)');
-        $this->addCase($results, 'update_tabla', str_contains($update, "'table'     => 'entidades_listado'"),
-            'Update() no apunta a la tabla entidades_listado');
-        $this->addCase($results, 'update_donde', str_contains($update, "'where'     => 'idEntidad'"),
-            'Update() no delimita la escritura por idEntidad');
-        $this->addCase($results, 'update_requeridos', str_contains($update, "'required'  => 'idEntidad,idEstado,idTipo,idTipoEntidad'"),
-            'Update() no exige idEntidad, idEstado, idTipo e idTipoEntidad');
-        $this->addCase($results, 'update_unicos', str_contains($update, "'unique'    => 'Rut,Email,Fono1,Fono2'"),
-            'Update() no valida la unicidad de Rut, Email, Fono1 y Fono2');
-        $this->addCase($results, 'update_password_codificada', str_contains($update, "'encode'    => 'password'"),
-            'Update() no codifica la clave antes de guardarla');
-        $this->addCase($results, 'update_columnas_sensibles',
-            str_contains($update, 'idEntidad,idEstado,idSector') && str_contains($update, 'PasswordForzarCambio,PasswordUltimoCambio'),
-            'Update() no declara la lista de columnas editables');
-        $this->addCase($results, 'update_post_en_query', str_contains($update, "'Post'      => \$_POST"),
-            'Update() no pasa el POST al constructor de la query');
-
-        /*====================================*/
-        // Cambio de clave: obliga a cambiarla en el primer ingreso
-        /*====================================*/
-        $this->addCase($results, 'update_clave_forzar_cambio',
-            str_contains($update, "\$_POST['PasswordForzarCambio'] = 1") && str_contains($update, "\$_POST['PasswordUltimoCambio']"),
-            'Update() no fuerza el cambio de clave tras modificarla');
-        $this->addCase($results, 'update_clave_solo_si_viene',
-            str_contains($update, "isset(\$_POST['password'])&&\$_POST['password']!=''"),
-            'Update() fuerza el cambio de clave aunque no se haya enviado una nueva');
-
-        /*====================================*/
-        // Imagen de la entidad (Direccion_img)
-        /*====================================*/
-        $this->addCase($results, 'update_archivo_imagen',
-            str_contains($update, "'files'") && str_contains($update, "'Identificador' => 'Direccion_img'"),
-            'Update() no declara el manejo del archivo Direccion_img');
-        $this->addCase($results, 'update_archivo_valida_tipo', str_contains($update, "'ValidarTipo'   => 'image'"),
-            'Update() no restringe el archivo a imagenes');
-        $this->addCase($results, 'update_archivo_valida_peso', str_contains($update, "'ValidarPeso'   => 10"),
-            'Update() no limita el peso del archivo');
-
-        /*====================================*/
-        // Transaccion completa: begin -> update -> failOperation -> commit -> respuesta
-        /*====================================*/
-        $posBegin  = (int)strpos($update, 'Base_transactionBegin()');
-        $posUpdate = (int)strpos($update, '$this->Base_update(');
-        $posFail   = (int)strpos($update, 'failOperation(');
-        $posCommit = (int)strpos($update, 'Base_transactionCommit()');
-        $posResp   = (int)strpos($update, 'Response::success(');
-        $this->addCase($results, 'update_transaccion_completa',
-            $posBegin > 0 && $posUpdate > 0 && $posFail > 0 && $posCommit > 0 && $posResp > 0,
-            'Update() debe usar Base_transactionBegin, Base_update, failOperation, Base_transactionCommit y Response::success');
-        $this->addCase($results, 'update_transaccion_orden',
-            $posBegin < $posUpdate && $posUpdate < $posFail && $posFail < $posCommit && $posCommit < $posResp,
-            'Update() ejecuta la transaccion en un orden incorrecto');
-        $this->addCase($results, 'update_revierte_si_falla', str_contains($update, "['status'] === false"),
-            'Update() no revisa el estado de Base_update antes de confirmar');
 
         /*====================================*/
         // El controlador no expone alta ni borrado
@@ -630,7 +533,7 @@ class tercerosEntidadesListadoTesting extends ControllerBase {
         /*====================================*/
         // Identificadores cifrados: se descifran y validan antes de consultar
         /*====================================*/
-        foreach (['View', 'Resumen', 'ResumenUpdate'] as $metodo) {
+        foreach (['View', 'Resumen'] as $metodo) {
             $cuerpo = $this->cuerpoMetodo($metodo);
             $this->addCase($results, 'id_descifrado_'.$metodo,
                 str_contains($cuerpo, "encryptDecrypt('decrypt', \$params['id'])"),
@@ -680,11 +583,9 @@ class tercerosEntidadesListadoTesting extends ControllerBase {
         $esperadas = [
             '1 '.self::RUTA_WEB.'/listAll'          => [self::CONTROLADOR.'->listAll', 1],
             '2 '.self::RUTA_WEB.'/search'           => [self::CONTROLADOR.'->UpdateList', 1],
-            '1 '.self::RUTA_WEB.'/updateList'       => [self::CONTROLADOR.'->UpdateList', 2],
+            '1 '.self::RUTA_WEB.'/updateList'       => [self::CONTROLADOR.'->UpdateList', 1],
             '1 '.self::RUTA_WEB.'/view/@id'         => [self::CONTROLADOR.'->View', 1],
             '1 '.self::RUTA_WEB.'/resumen/@id'      => [self::CONTROLADOR.'->Resumen', 2],
-            '1 '.self::RUTA_WEB.'/resumenUpdate/@id' => [self::CONTROLADOR.'->ResumenUpdate', 2],
-            '2 '.self::RUTA_WEB.'/update'           => [self::CONTROLADOR.'->Update', 2],
         ];
         foreach ($esperadas as $clave => $esperado) {
             $this->addCase($results, 'ruta_registrada_'.$clave, isset($rutas[$clave]),
@@ -732,7 +633,7 @@ class tercerosEntidadesListadoTesting extends ControllerBase {
             'el permiso raiz del instalador no apunta a '.self::CONTROLADOR);
         $this->addCase($results, 'permiso_nivel_maximo', str_contains($instalador, "'idLevelLimit'   => '4'"),
             'el permiso raiz del instalador no declara el limite de niveles 4');
-        $this->addCase($results, 'instalador_lista_controlador', str_contains($instalador, '"'.self::CONTROLADOR.'"'),
+        $this->addCase($results, 'instalador_lista_controlador', $this->instaladorListaControlador($instalador, self::CONTROLADOR),
             'RutaController() del instalador no incluye '.self::CONTROLADOR);
 
         /************************************/
@@ -831,7 +732,6 @@ class tercerosEntidadesListadoTesting extends ControllerBase {
         $esquema = [
             'ruta_en_router'        => ['/'.self::RUTA_WEB_LISTADO, 'GET',  self::CONTROLADOR.'->listAll'],
             'ruta_busqueda_router'  => ['/'.self::RUTA_WEB_SEARCH,  'POST', self::CONTROLADOR.'->UpdateList'],
-            'ruta_update_router'    => ['/'.self::RUTA_WEB_UPDATE,  'POST', self::CONTROLADOR.'->Update'],
         ];
         foreach ($esquema as $caso => $rutaEsperada) {
             [$ruta, $verbo, $handlerEsperado] = $rutaEsperada;
@@ -960,7 +860,7 @@ class tercerosEntidadesListadoTesting extends ControllerBase {
     /*                        VISTAS DE DETALLE Y FORMULARIOS                     */
     /******************************************************************************/
     /**
-     * Renderiza las vistas de detalle (`View`, `Resumen`, `Resumen-Update`) y el formulario de
+     * Renderiza las vistas de detalle (`View`, `Resumen`) y el formulario de
      * busqueda con datos sinteticos, y comprueba que las pestanas de planes, usuarios y maquinas
      * solo aparecen cuando el usuario tiene el permiso de modulo correspondiente (valor 2).
      *
@@ -1009,9 +909,6 @@ class tercerosEntidadesListadoTesting extends ControllerBase {
         /*====================================*/
         $html = $this->renderizarVista($this->rutaVista('Resumen'), $this->datosSinteticos(2, 2, 2, 2), $BASE, $f3);
         $this->addCase($results, 'resumen_render', $html !== '', 'la vista Resumen no produjo HTML');
-        $this->addCase($results, 'resumen_pestanas_base',
-            str_contains($html, 'data-bs-target="#resumen"') && str_contains($html, 'data-bs-target="#resumen-edit"'),
-            'la vista Resumen no monta las pestanas Resumen y Editar Datos');
         $this->addCase($results, 'resumen_pestanas_modulo',
             str_contains($html, 'id="resumen-planes"') && str_contains($html, 'id="resumen-usuarios"') && str_contains($html, 'id="resumen-maquinas"'),
             'la vista Resumen no monta las pestanas de planes, usuarios y maquinas con permiso');
@@ -1023,50 +920,10 @@ class tercerosEntidadesListadoTesting extends ControllerBase {
             && str_contains($html, self::RUTA_WEB.'/usuarios/updateList/')
             && str_contains($html, self::RUTA_WEB.'/maquinas/updateList/'),
             'la vista Resumen no apunta a los endpoints de planes, usuarios y maquinas');
-        $this->addCase($results, 'resumen_endpoint_update',
-            str_contains($html, self::RUTA_WEB.'/update') && str_contains($html, "Metodo      = 'POST'"),
-            'la vista Resumen no envia la edicion a /update con POST');
-        $this->addCase($results, 'resumen_endpoint_refresco', str_contains($html, self::RUTA_WEB.'/resumenUpdate/'),
-            'la vista Resumen no refresca el resumen con /resumenUpdate/');
         $this->addCase($results, 'resumen_volver', str_contains($html, self::RUTA_WEB.'/listAll'),
             'la vista Resumen no ofrece volver al listado');
         $this->addCase($results, 'resumen_id_cifrado', !str_contains($html, "tabPlanesNew('1')"),
             'la vista Resumen expone el ID real de la entidad');
-
-        /*====================================*/
-        // Resumen: formulario de edicion de datos del cliente
-        /*====================================*/
-        $this->addCase($results, 'resumen_form_edicion_id', str_contains($html, 'id="FormEditData"'),
-            'la vista Resumen no dibuja el formulario FormEditData');
-        $camposEdicion = ['idTipoEntidad', 'Nombre', 'ApellidoPat', 'ApellidoMat', 'Nick', 'idSexo', 'FNacimiento', 'RazonSocial', 'Web',
-                          'Giro', 'idCiudad', 'idComuna', 'Direccion', 'idSector', 'Email', 'Rut', 'Fono1', 'Fono2', 'RepLegalNombre',
-                          'RepLegalRut', 'RepLegalEmail', 'RepLegalFono1', 'RepLegalFono2', 'Social_X', 'Social_Facebook',
-                          'Social_Instagram', 'Social_Linkedin', 'idEstado'];
-        foreach ($camposEdicion as $campo) {
-            // Los telefonos usan un selector de pais: el id lo arma el componente, el name se mantiene
-            $declarado = str_contains($html, 'id="Edit_'.$campo.'"') || str_contains($html, 'name="'.$campo.'"');
-            $this->addCase($results, 'resumen_form_campo_'.$campo, $declarado,
-                'el formulario de edicion no declara el campo '.$campo);
-        }
-        $this->addCase($results, 'resumen_form_oculto_entidad', str_contains($html, 'name="idEntidad"'),
-            'el formulario de edicion no envia idEntidad');
-        $this->addCase($results, 'resumen_form_oculto_tipo', str_contains($html, 'name="idTipo"'),
-            'el formulario de edicion no envia idTipo (Update lo exige)');
-        $this->addCase($results, 'resumen_form_valores_actuales',
-            str_contains($html, 'value="Perez"') && str_contains($html, 'value="juan@example.com"') && str_contains($html, 'value="11111111-1"'),
-            'el formulario de edicion no precarga los valores actuales del cliente');
-        $this->addCase($results, 'resumen_form_password', str_contains($html, 'id="Edit_password"'),
-            'el formulario de edicion no ofrece la clave con permiso entidadesListadoUsoPassword');
-        $this->addCase($results, 'resumen_form_guardar', str_contains($html, 'Guardar Cambios'),
-            'el formulario de edicion no tiene boton para guardar');
-        $this->addCase($results, 'resumen_form_sin_placeholder', !preg_match('/id="resumen-edit">\s*asd\s*</', $html),
-            'la pestana Editar Datos conserva el texto de relleno');
-
-        $sinPassword = $this->datosSinteticos(2);
-        $sinPassword['UserData']['entidadesListadoUsoPassword'] = 1;
-        $htmlSinPassword = $this->renderizarVista($this->rutaVista('Resumen'), $sinPassword, $BASE, $f3);
-        $this->addCase($results, 'resumen_form_sin_permiso_password', !str_contains($htmlSinPassword, 'id="Edit_password"'),
-            'el formulario de edicion ofrece la clave sin permiso entidadesListadoUsoPassword');
 
         /*====================================*/
         // Resumen sin permisos de modulo: ninguna pestana extra
@@ -1086,30 +943,6 @@ class tercerosEntidadesListadoTesting extends ControllerBase {
         $this->addCase($results, 'resumen_solo_planes',
             str_contains($html, 'id="resumen-planes"') && !str_contains($html, 'id="resumen-usuarios"') && !str_contains($html, 'id="resumen-maquinas"'),
             'la vista Resumen no aisla la pestana de planes cuando solo ese permiso existe');
-
-        /*====================================*/
-        // Resumen-Update: persona natural y empresa
-        /*====================================*/
-        $html = $this->renderizarVista($this->rutaVista('Resumen-Update'), $this->datosSinteticos(2), $BASE, $f3);
-        $this->addCase($results, 'resumen_update_render', $html !== '', 'la vista Resumen-Update no produjo HTML');
-        $this->addCase($results, 'resumen_update_persona', str_contains($html, 'Perez Soto, Juan'),
-            'Resumen-Update no pinta el nombre de la persona natural');
-        $this->addCase($results, 'resumen_update_sexo', str_contains($html, 'Masculino'),
-            'Resumen-Update no pinta el sexo de la persona natural');
-        $this->addCase($results, 'resumen_update_imagen_defecto', str_contains($html, $BASE.'/img/picture-img.jpg'),
-            'Resumen-Update no usa la imagen por defecto cuando no hay imagen');
-
-        $empresa = $this->datosSinteticos(2);
-        $empresa['rowData']['idTipoEntidad'] = 2;
-        $empresa['rowData']['TipoEntidad']   = 'Empresa';
-        $empresa['rowData']['Direccion_img'] = 'logo_demo.png';
-        $html = $this->renderizarVista($this->rutaVista('Resumen-Update'), $empresa, $BASE, $f3);
-        $this->addCase($results, 'resumen_update_empresa', str_contains($html, 'Empresa Demo SpA'),
-            'Resumen-Update no pinta la razon social de la empresa');
-        $this->addCase($results, 'resumen_update_empresa_sin_sexo', !str_contains($html, 'Masculino'),
-            'Resumen-Update pinta el sexo en una empresa');
-        $this->addCase($results, 'resumen_update_imagen_propia', str_contains($html, '/admin/public/upload/logo_demo.png'),
-            'Resumen-Update no pinta la imagen cargada de la entidad');
 
         /*====================================*/
         // Formulario de busqueda
@@ -1140,109 +973,15 @@ class tercerosEntidadesListadoTesting extends ControllerBase {
     /*                              LOGICA PURA                                   */
     /******************************************************************************/
     /**
-     * Ejecuta sin base de datos el chequeo de datos del controlador (`dataCheck`), el cifrado
-     * de identificadores y la validacion de IDs descifrados.
+     * Ejecuta sin base de datos el cifrado de identificadores y la validacion de IDs
+     * descifrados (`isValidDecrypted`). El chequeo de datos de la edicion de cliente
+     * (`dataCheck`) fue retirado junto con la edicion.
      *
      * @return array Resultado por caso
      */
     public function logicaValidacionTest(){
 
         $results = [];
-
-        /*====================================*/
-        // dataCheck devuelve el contrato esperado por Base_update
-        /*====================================*/
-        try {
-            $reflector = new ReflectionMethod(self::CONTROLADOR, 'dataCheck');
-            $reflector->setAccessible(true);
-            // Se crea sin constructor: dataCheck() es logica pura y no necesita
-            // la conexion a base de datos del controlador.
-            $Controller = (new ReflectionClass(self::CONTROLADOR))->newInstanceWithoutConstructor();
-
-            $Post      = ['Nombre' => 'Juan', 'idEstado' => 1, 'idCiudad' => 1, 'idComuna' => 1, 'Email' => 'juan@example.com'];
-            $DataCheck = $reflector->invoke($Controller, $Post);
-
-            $this->addCase($results, 'datacheck_es_arreglo', is_array($DataCheck),
-                'dataCheck() no devolvio un arreglo');
-            $this->addCase($results, 'datacheck_post', ($DataCheck['Post'] ?? null) === $Post,
-                'dataCheck() no conserva el POST recibido');
-            $this->addCase($results, 'datacheck_email',
-                (string)($DataCheck['ValidarEmail'] ?? '') === 'Email,RepLegalEmail',
-                'dataCheck() no valida Email y RepLegalEmail como correos');
-            $this->addCase($results, 'datacheck_dominio_email',
-                (string)($DataCheck['ValidarDominioEmail'] ?? '') === 'Email,RepLegalEmail',
-                'dataCheck() no valida el dominio de los correos');
-            $this->addCase($results, 'datacheck_email_minusculas',
-                (string)($DataCheck['ValidarMayusculas'] ?? '') === 'Email,RepLegalEmail',
-                'dataCheck() no rechaza mayusculas en los correos');
-            $this->addCase($results, 'datacheck_enteros',
-                (string)($DataCheck['ValidarEntero'] ?? '') === 'idEstado,idCiudad,idComuna,idSector,idSexo,idTipo,idTipoEntidad',
-                'dataCheck() no valida los identificadores como numeros enteros');
-            $this->addCase($results, 'datacheck_telefonos',
-                (string)($DataCheck['ValidarNumero'] ?? '') === 'Fono1,Fono2,RepLegalFono1,RepLegalFono2',
-                'dataCheck() no valida los telefonos como numericos');
-            $this->addCase($results, 'datacheck_rut',
-                (string)($DataCheck['ValidarRut'] ?? '') === 'Rut,RepLegalRut',
-                'dataCheck() no valida Rut y RepLegalRut');
-            $this->addCase($results, 'datacheck_fecha', (string)($DataCheck['ValidarFecha'] ?? '') === 'FNacimiento',
-                'dataCheck() no valida FNacimiento como fecha');
-            $this->addCase($results, 'datacheck_urls',
-                (string)($DataCheck['ValidarURL'] ?? '') === 'Web,Social_X,Social_Facebook,Social_Instagram,Social_Linkedin',
-                'dataCheck() no valida las URL de la entidad');
-            $this->addCase($results, 'datacheck_espacios',
-                (string)($DataCheck['ValidarEspaciosVacios'] ?? '') === 'Email,RepLegalEmail,Web,Social_X,Social_Facebook,Social_Instagram,Social_Linkedin',
-                'dataCheck() no rechaza espacios en correos y URL');
-            $this->addCase($results, 'datacheck_palabras_censuradas',
-                (string)($DataCheck['ValidarPalabrasCensuradas'] ?? '') === 'Nombre,ApellidoPat,ApellidoMat,RazonSocial,Nick,Direccion,Giro,RepLegalNombre',
-                'dataCheck() no filtra palabras censuradas en los textos libres');
-            $this->addCase($results, 'datacheck_largo_minimo',
-                (int)($DataCheck['ValidarLargoMinimoN'] ?? 0) === 3
-                && str_contains((string)($DataCheck['ValidarLargoMinimo'] ?? ''), 'Nombre')
-                && str_contains((string)($DataCheck['ValidarLargoMinimo'] ?? ''), 'RazonSocial'),
-                'dataCheck() no fija el largo minimo 3 para los textos');
-
-            /*====================================*/
-            // Largos maximos: deben respetar el tamano de las columnas de la tabla
-            /*====================================*/
-            $maximos = $DataCheck['ValidarLargoMaximoPorCampo'] ?? [];
-            $esperados = ['Rut' => 15, 'RepLegalRut' => 15, 'Fono1' => 15, 'Fono2' => 15, 'Email' => 255, 'Nombre' => 255,
-                          'RazonSocial' => 255, 'Web' => 255, 'IP_Client' => 120, 'Agent_Transp' => 240];
-            foreach ($esperados as $campo => $largo) {
-                $this->addCase($results, 'datacheck_maximo_'.$campo, (int)($maximos[$campo] ?? 0) === $largo,
-                    'dataCheck() no limita '.$campo.' a '.$largo.' caracteres');
-            }
-
-            /*====================================*/
-            // Todo campo con largo minimo debe tener tambien largo maximo
-            /*====================================*/
-            $conMinimo = array_filter(explode(',', (string)($DataCheck['ValidarLargoMinimo'] ?? '')));
-            $sinMaximo = array_values(array_filter($conMinimo, static fn($c) => !isset($maximos[$c])));
-            $this->addCase($results, 'datacheck_minimo_con_maximo', $sinMaximo === [],
-                'campos con largo minimo y sin maximo: '.implode(',', $sinMaximo));
-
-            /*====================================*/
-            // Los campos validados como enteros son columnas editables de Update()
-            /*====================================*/
-            $update    = $this->cuerpoMetodo('Update');
-            $faltantes = [];
-            foreach (explode(',', (string)($DataCheck['ValidarEntero'] ?? '')) as $campo) {
-                if (!preg_match('/[\',]'.preg_quote($campo, '/').'[,\']/', $update)) {
-                    $faltantes[] = $campo;
-                }
-            }
-            $this->addCase($results, 'datacheck_enteros_editables', $faltantes === [],
-                'campos validados que Update() no edita: '.implode(',', $faltantes));
-        } catch (Throwable $e) {
-            $this->addCase($results, 'datacheck_es_arreglo', false,
-                'no se pudo ejecutar dataCheck() ('.$e->getMessage().')');
-        }
-
-        /*====================================*/
-        // dataCheck es privado: no es accesible desde fuera del controlador
-        /*====================================*/
-        $this->addCase($results, 'datacheck_privado',
-            method_exists(self::CONTROLADOR, 'dataCheck') && (new ReflectionMethod(self::CONTROLADOR, 'dataCheck'))->isPrivate(),
-            'dataCheck() debe ser privado');
 
         /*====================================*/
         // Cifrado de identificadores: ida y vuelta estable

@@ -333,7 +333,7 @@ class kanbanTareasParticipantesTesting extends ControllerBase {
             str_contains($newData, 'getUserData($f3)') && str_contains($newData, 'getArrLevel($f3, $this->controllerName)'),
             'NewData() no obtiene los datos del usuario y el nivel de acceso');
         $this->addCase($results, 'newdata_maneja_fallo',
-            str_contains($newData, "if(\$rowData['status'] && \$arrUsuarios['status'])") && str_contains($newData, 'mergeResponses([$rowData,$arrUsuarios])')
+            str_contains($newData, "if(\$rowData['status'] === true && \$arrUsuarios['status'] === true)") && str_contains($newData, 'mergeResponses([$rowData,$arrUsuarios])')
             && str_contains($newData, 'showError(2, $f3, $result)'),
             'NewData() debe comprobar el status de la tarea y los usuarios y usar showError(2)/mergeResponses()');
 
@@ -432,10 +432,10 @@ class kanbanTareasParticipantesTesting extends ControllerBase {
             && !str_contains($insert, 'Fecha_Actual') && !str_contains($insert, 'Hora_Actual') && str_contains($insert, "'novalidate' => true"),
             'Insert() debe registrar «Se agregan nuevos encargados» en el historial con la fecha y hora del servidor');
         $this->addCase($results, 'insert_transaccion_completa',
-            substr_count($insert, 'Base_transactionBegin()') === 1 && substr_count($insert, 'Base_transactionCommit()') === 1 && substr_count($insert, 'Base_transactionRollback()') === 0
-            && substr_count($insert, 'failOperation(') >= 2
+            substr_count($insert, 'Base_transactionBegin()') === 1 && substr_count($insert, 'Base_transactionCommit()') === 1 && substr_count($insert, 'Base_transactionRollback()') === 3
+            && substr_count($insert, "Response::error('Error al operar con la Base de Datos', 500,") === 3
             && strpos($insert, 'Base_transactionCommit()') < strpos($insert, 'Response::success('),
-            'Insert() debe abrir una transaccion, revertirla ante el fallo de los participantes o del historial y confirmarla antes de responder');
+            'Insert() debe abrir una transaccion, revertirla ante el fallo de los participantes, del historial o de la confirmacion (3 rollback con 500) y confirmarla antes de responder');
         $this->addCase($results, 'insert_comprueba_resultados',
             str_contains($insert, "if (\$respParticipantes['status'] === false)") && str_contains($insert, "if (\$xInsert['status'] === false)"),
             'Insert() debe comprobar el resultado de cada escritura (antes siempre respondia 200)');
@@ -489,15 +489,16 @@ class kanbanTareasParticipantesTesting extends ControllerBase {
             && !str_contains($delete, 'idUsuarioDel') && !str_contains($delete, 'Fecha_Actual') && !str_contains($delete, 'Hora_Actual'),
             'Delete() debe tomar el usuario de la sesion y la fecha/hora del servidor, no del cuerpo de la peticion');
         $this->addCase($results, 'delete_respuestas',
-            substr_count($delete, 'Response::success(') === 1 && substr_count($delete, 'failOperation(') === 2,
-            'Delete() debe responder 200 al terminar y 500 controlado ante un fallo de lectura o borrado');
+            substr_count($delete, 'Response::success(') === 1 && substr_count($delete, "Response::error('Error al operar con la Base de Datos', 500,") === 4
+            && substr_count($delete, 'Base_transactionRollback()') === 4,
+            'Delete() debe responder 200 al terminar y 500 controlado (con rollback) ante un fallo de lectura, borrado, historial o confirmacion');
 
         /*====================================*/
         // Conjunto: solo Insert usa transaccion y conteos globales
         /*====================================*/
-        $this->addCase($results, 'transaccion_solo_en_insert',
-            substr_count($codigo, 'Base_transactionBegin()') === 1 && substr_count($codigo, 'Base_transactionCommit()') === 1 && substr_count($codigo, 'Base_transactionRollback()') === 0,
-            'solo Insert() debe usar transaccion (1 begin, 1 commit; fallos via failOperation)');
+        $this->addCase($results, 'transaccion_en_insert_y_delete',
+            substr_count($codigo, 'Base_transactionBegin()') === 2 && substr_count($codigo, 'Base_transactionCommit()') === 2 && substr_count($codigo, 'Base_transactionRollback()') === 7,
+            'solo Insert() y Delete() deben usar transaccion (2 begin, 2 commit y 7 rollback explicitos)');
         $this->addCase($results, 'respuestas_exito', substr_count($codigo, 'Response::success(') === 2,
             'se esperaban 2 Response::success() (Insert y Delete)');
         $this->addCase($results, 'respuesta_405', substr_count($codigo, "Response::error('Error en el Request Method', 405)") === 2,
@@ -575,7 +576,7 @@ class kanbanTareasParticipantesTesting extends ControllerBase {
         $instalador = $this->codigoFuente($this->rutaModulo('../installer/'.self::INSTALADOR.'.php'));
         $this->addCase($results, 'instalador_sin_permiso_propio', !preg_match("/'RutaController'\s*=>\s*'kanbanTareasParticipantes'/", $instalador),
             'kanbanTareasParticipantes declara un permiso propio: debe colgar del permiso de kanbanTareas');
-        $this->addCase($results, 'instalador_desinstala_participantes', str_contains($instalador, '"kanbanTareasParticipantes"'),
+        $this->addCase($results, 'instalador_desinstala_participantes', (bool)preg_match("/\\\$RutaController\\s*\\.?=\\s*'[,]?kanbanTareasParticipantes'/", $instalador),
             'RutaController() no lista kanbanTareasParticipantes y dejaria rutas huerfanas al desinstalar');
 
         /*====================================*/
