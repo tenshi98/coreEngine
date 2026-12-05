@@ -94,6 +94,10 @@ class kanbanTareasParticipantes extends ControllerBase {
             // a la lista de valores.
             $ElementsIDs = array_map('intval', array_column($arrExistentes['data'], 'idUsuario'));
         }
+        // Con la lista vacia el SQL quedaria 'NOT IN ()' (invalido): se usa un 0 de guarda (los IDs reales son > 0)
+        if (empty($ElementsIDs)) {
+            $ElementsIDs = [0];
+        }
         // Se generan los placeholders necesarios para vincular posteriormente
         // cada identificador mediante parámetros preparados.
         $placeholders = implode(',', array_fill(0, count($ElementsIDs), '?'));

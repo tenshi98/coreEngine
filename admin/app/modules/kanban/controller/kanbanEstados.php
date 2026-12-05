@@ -155,12 +155,6 @@ class kanbanEstados extends ControllerBase {
         }
 
         /************************************/
-        // Validación del método HTTP
-        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            Response::error('Error en el Request Method', 405);
-        }
-
-        /************************************/
         // Se inicia la transacción
         $this->Base_transactionBegin();
 
