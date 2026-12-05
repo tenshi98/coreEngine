@@ -101,7 +101,7 @@
                                         $ExtraData .= ',"Nombre": "'.$data['rowData']['Nombre'].'"';
                                         $ExtraData .= ',"idMenuPosicion": '.$data['rowData']['idMenuPosicion'];
                                         // Se imprime el dato
-                                        $data['Fnc_FormInputs']->formUploadIMG(['Name' => 'Direccion_img','URL' => $BASE.'/perfil/update','ExtraData' => '"idUsuario": '.$data["UserData"]["UserID"].',"Nombre": "'.$data['rowData']['Nombre'].'"']); ?>
+                                        $data['Fnc_FormInputs']->formUploadIMGCamera(['Name' => 'Direccion_img','URL' => $BASE.'/perfil/update','ExtraData' => '"idUsuario": '.$data["UserData"]["UserID"].',"Nombre": "'.$data['rowData']['Nombre'].'"']); ?>
                                     </div>
                                 </div>
                             <?php } ?>

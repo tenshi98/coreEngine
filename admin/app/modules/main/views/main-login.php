@@ -35,6 +35,16 @@
                                                 <input type="password" class="form-control" name="password" id="password" required>
                                             </div>
 
+                                            <?php if (!empty($data['captchaEnabled'])): ?>
+                                            <div class="col-12">
+                                                <label class="form-label">Código de verificación</label>
+                                                <div class="d-flex align-items-center gap-2">
+                                                    <img src="captcha?t=<?php echo time(); ?>" alt="Código de verificación" height="44" onclick="this.src='captcha?t='+Date.now()" style="cursor:pointer">
+                                                    <input type="text" class="form-control" name="captcha" id="captcha" autocomplete="off" maxlength="5" required>
+                                                </div>
+                                            </div>
+                                            <?php endif; ?>
+
                                             <div class="col-12">
                                                 <input type="hidden" name="nombre" id="nombre">
                                                 <button class="btn btn-secondary w-100" type="submit"><i class="bi bi-person"></i> Iniciar Sesión</button>
