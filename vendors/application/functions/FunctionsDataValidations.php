@@ -343,8 +343,7 @@ class FunctionsDataValidations {
 	/******************************************************************************/
     /**
      * Valida si una cadena de texto tiene un formato de correo electrónico válido.
-     * * Utiliza el filtro nativo de PHP FILTER_VALIDATE_EMAIL, que cumple con
-     * gran parte de los estándares RFC.
+     * * Utiliza \Audit::email de F3 (FILTER_VALIDATE_EMAIL, sin consulta MX).
      *
      * @param string $Data Correo electrónico a validar.
      *
@@ -365,7 +364,8 @@ class FunctionsDataValidations {
         }
 
         /********************** Retorno de Datos **********************/
-        return (bool) filter_var($Data, FILTER_VALIDATE_EMAIL);
+        // F3 Audit sin consulta MX (evita DNS en cada validacion)
+        return \Audit::instance()->email(trim((string)$Data), false);
 
     }
 
@@ -395,7 +395,8 @@ class FunctionsDataValidations {
         $Data = trim($Data);
 
         /********************** Retorno de Datos **********************/
-        return $Data !== '' && filter_var($Data, FILTER_VALIDATE_URL) !== false;
+        // F3 Audit: FILTER_VALIDATE_URL + rechaza esquemas javascript:// y php://
+        return $Data !== '' && \Audit::instance()->url($Data);
 
     }
 
