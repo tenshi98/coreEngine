@@ -219,15 +219,16 @@ class QueryBuilder{
      * que utilicen agrupamientos o selecciones complejas.
      *
      * IMPORTANTE:
-     * - Las claves 'limit' y 'order' de $query se IGNORAN de forma intencional: un COUNT sobre
-     *   un subconjunto paginado devolvería un total deformado (p. ej. 'limit' => 60 satura el
-     *   conteo en 60 y un umbral mayor nunca se alcanzaría). Si se necesita contar respetando
-     *   un tope, debe usarse queryArray() y contar el resultado.
+     * - La clave 'limit' de $query SE RESPETA: el conteo se hace sobre la subconsulta ya limitada,
+     *   por lo que el total nunca supera el tope (útil para contar con techo, p. ej. BruteForceService).
+     *   Quien no quiera tope no debe pasar 'limit'. Un 'limit' que sature el conteo es responsabilidad
+     *   del llamador (debe ser mayor que cualquier umbral que se compare con el total).
+     * - La clave 'order' se ignora: no altera el número de filas y solo encarece el COUNT.
      * - Cuando se usa 'group'/'having', el total corresponde al número de grupos resultantes,
      *   no al número de filas de la tabla.
      *
      * @param array $query Arreglo asociativo con las partes de la consulta (data, table, join, where,
-     *                     group, having). Las claves 'limit' y 'order' son ignoradas.
+     *                     group, having, limit). La clave 'order' es ignorada; 'limit' se respeta.
      * @param mixed $DBConn Recurso o instancia de conexión a la base de datos.
      * @param bool $showQuery Si es true, retorna el string de la consulta SQL de conteo en lugar de ejecutarla.
      * @return array Retorna un arreglo con los resultados:
@@ -244,7 +245,7 @@ class QueryBuilder{
      *   'where'  => 'data1 = 1',           -> Ver modos alternativos where
      *   'group'  => '',                    -> Ver agrupaciones
      *   'having' => ''
-     *   // 'order' y 'limit' se ignoran en el conteo (no aportan a un COUNT)
+     *   // 'limit' (opcional) acota el conteo; 'order' se ignora (no aporta a un COUNT)
      * ];
      *
      * //ejecucion
@@ -261,8 +262,8 @@ class QueryBuilder{
         if(!isset($query['data']) || $query['data']==''){   return ['status' => false, 'error' => 'Query Error: No hay datos en $data',  'data' => [], 'table' => $query['table']];}
 
         /*************** Generacion Query ***************/
-        // El conteo no debe heredar LIMIT/ORDER: deforman el total y no aportan a un COUNT
-        unset($query['limit'], $query['order']);
+        // ORDER no aporta a un COUNT (se descarta); LIMIT se respeta: el total cuenta las filas ya acotadas
+        unset($query['order']);
         // Genera la sentencia SQL base mediante el método interno createQuery
         $BaseSQL   = $this->createQuery($query);
         // Encapsula la consulta base en una subconsulta para realizar el conteo total de registros
