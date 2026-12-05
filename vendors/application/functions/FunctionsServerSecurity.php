@@ -17,17 +17,19 @@ class FunctionsServerSecurity {
      * ejecutar comandos de bloqueo (iptables) sobre una IP específica.
      *
      * @param string $IP Dirección IP que se desea bloquear.
+     * @param int $segundos Duración del bloqueo en segundos (la regla caduca sola); 0 = permanente (por defecto, comportamiento histórico).
      *
      * @return array Resultado de la operación delegada al servidor.
      *
      * @example
      * ```php
      * $ServerSecurity->sendIPtoBlackList('203.0.113.45');
+     * $ServerSecurity->sendIPtoBlackList('203.0.113.45', 7200); // bloqueo de 2 h
      * // devuelve ['success' => true, 'data' => ...] o ['success' => false, 'error' => 'La dirección IP ingresada no es válida']
      * ```
      *
      */
-    public function sendIPtoBlackList(string $IP): array {
+    public function sendIPtoBlackList(string $IP, int $segundos = 0): array {
 
         /********************** Validaciones   **********************/
         // Valida que el parámetro IP contenga información antes de proceder
@@ -46,7 +48,7 @@ class FunctionsServerSecurity {
             $Server    = new FunctionsServerShell();
 
             // Llama al ejecutor de tareas con el Tipo 1 (definido para bloqueo de IP/Iptables)
-            $resultado = $Server->tareasServer($IP, 1);
+            $resultado = $Server->tareasServer($IP, 1, max(0, $segundos));
 
             /********************** Retorno datos  **********************/
             // Replica el estado de éxito y la respuesta del comando ejecutado
