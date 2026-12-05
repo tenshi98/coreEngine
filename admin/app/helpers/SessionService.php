@@ -35,13 +35,18 @@ class SessionService {
         if(isset($arrData['arrLevel'])){     $f3->set('SESSION.arrLevel',     $arrData['arrLevel']);}      // Niveles de permisos
 
         /************************************/
-        // Se genera la cookie con expiración de 1 día
+        // Sesion nueva o renovada: se reinicia el reloj de inactividad (ver validate)
+        $f3->set('SESSION.LastActivity', time());
+        $f3->set('SESSION.LastActivityDb', time()); // el acceso en BD ya se creo/roto con DateTime = ahora
+
+        /************************************/
+        // Se genera la cookie con la expiración de la política (SesionDuracionSeg, 1 día por defecto)
         if($createCoockie){
             setcookie(
                 'Sesion_tk',
                 $f3->get('SESSION.TokenUser'),
                 [
-                    'expires'  => time() + 86400,
+                    'expires'  => time() + SecurityPolicyService::get('Seguridad_SesionDuracionSeg'),
                     'path'     => '/',
                     'secure'   => true,
                     'httponly' => true,
@@ -79,6 +84,15 @@ class SessionService {
         $checkAccessUser = $userSessionDataService->checkAccess($cookieToken);
         if ($checkAccessUser['status'] === false) {
             // Retorno de datos
+            return false;
+        }
+
+        /************************************/
+        // Inactividad tambien en la re-autenticacion: el ultimo uso persistido (DateTime del acceso)
+        // no puede superar Seguridad_SesionInactividadSeg; si no, se cierra y se borra la cookie
+        $ultimoUso = isset($checkAccessUser['data']['DateTime']) ? strtotime($checkAccessUser['data']['DateTime']) : false;
+        if ($ultimoUso !== false && (time() - $ultimoUso) > SecurityPolicyService::get('Seguridad_SesionInactividadSeg')) {
+            $this->destroy($f3);
             return false;
         }
 
@@ -143,9 +157,20 @@ class SessionService {
             if ($TokenExpires!='' && date('Y-m-d H:i:s') > $TokenExpires) {  return false;}
             // Se compara si el valor de la coockie es distinto al de la sesion en el servidor
             if ($Token != $TokenUser) { return false;}
+            // Inactividad (SesionInactividadSeg): sin LastActivity se inicializa a ahora (no cierra las sesiones ya abiertas al desplegar)
+            $now          = time();
+            $lastActivity = isset($_SESSION['LastActivity']) ? (int) $_SESSION['LastActivity'] : $now;
+            if ($now - $lastActivity > SecurityPolicyService::get('Seguridad_SesionInactividadSeg')) { return false;}
             // Se compara la IP para evitar accesos no autorizados
             if (isset($UserData['UserIP'])&&$UserData['UserIP'] != $ServerClient->getClientIp()) { return false;}
-            // Si no hay problemas se da como valido
+            // Si no hay problemas se refresca la actividad y se da como valido
+            $_SESSION['LastActivity'] = $now;
+            // Se persiste el ultimo uso (como maximo cada 60 s) para que check() aplique la inactividad si se pierde la sesion PHP
+            $persistido = isset($_SESSION['LastActivityDb']) ? (int) $_SESSION['LastActivityDb'] : 0;
+            if ($now - $persistido >= 60) {
+                (new UserSessionDataService())->touchAccess($Token);
+                $_SESSION['LastActivityDb'] = $now;
+            }
             return true;
         } catch (PDOException $e) {
             return false;
@@ -186,6 +211,8 @@ class SessionService {
         // Limpio las variables
         $f3->clear('SESSION.TokenUser');    //Token del usuario
         $f3->clear('SESSION.TokenExpires'); //token valido por 1 dia
+        $f3->clear('SESSION.LastActivity'); //ultima actividad (inactividad)
+        $f3->clear('SESSION.LastActivityDb'); //ultimo uso persistido en BD
         $f3->clear('SESSION.DataInfo');     //Datos del usuario
         $f3->clear('SESSION.arrMenu');      //Menu
         $f3->clear('SESSION.arrPermisos');  //Rutas

@@ -37,7 +37,7 @@ class UserSessionDataService {
      * @param string $cookieToken Token recibido en la cookie "Sesion_tk".
      *
      * @return array{status:bool, data:array|null} status=true y los datos del acceso
-     *                                              (idUsuario, IP_Client, token, expiration_date)
+     *                                              (idUsuario, IP_Client, token, expiration_date, DateTime = ultimo uso persistido)
      *                                              si es válido; status=false y data=null en caso contrario.
      */
     public function checkAccess($cookieToken){
@@ -54,7 +54,7 @@ class UserSessionDataService {
         /************************************/
         // Se genera la query
         $query = [
-            'data'   => 'idUsuario, IP_Client, token, expiration_date',
+            'data'   => 'idUsuario, IP_Client, token, expiration_date, DateTime',
             'table'  => 'usuarios_accesos',
             'join'   => '',
             'where'  => 'token = ? AND expiration_date > NOW() AND idEstado = ? AND idTipoAcceso = ?',
@@ -186,10 +186,11 @@ class UserSessionDataService {
         $Post['idEstado']        = 1; // Solo la fila activa (condicion WHERE)
         $Post['token']           = $Token;
         $Post['expiration_date'] = $ExpirationDate;
+        $Post['DateTime']        = date('Y-m-d H:i:s'); // ultimo uso persistido (inactividad en SessionService::check)
         /************************************/
         // Se genera la query
         $query = [
-            'data'      => 'token,expiration_date',
+            'data'      => 'token,expiration_date,DateTime',
             'required'  => '',
             'unique'    => '',
             'table'     => 'usuarios_accesos',
@@ -197,6 +198,35 @@ class UserSessionDataService {
             'Post'      => $Post,
         ];
         // Ejecuto la query
+        $this->QBuilder->queryUpdate($query, $this->DBConn);
+
+    }
+
+    /******************************************************************************/
+    /**
+     * Persiste el ultimo uso de la sesion (columna DateTime de la fila de acceso
+     * web activa del token). Lo lee check() para aplicar la inactividad al
+     * re-autenticar por cookie cuando ya no existe la sesion PHP.
+     *
+     * @param string $Token Token de la cookie "Sesion_tk".
+     *
+     * @return void
+     */
+    public function touchAccess($Token){
+
+        $Post                 = [];
+        $Post['token']        = $Token;
+        $Post['idTipoAcceso'] = 1; // Acceso Web
+        $Post['idEstado']     = 1; // Solo la fila activa
+        $Post['DateTime']     = date('Y-m-d H:i:s');
+        $query = [
+            'data'      => 'DateTime',
+            'required'  => '',
+            'unique'    => '',
+            'table'     => 'usuarios_accesos',
+            'where'     => 'token,idTipoAcceso,idEstado',
+            'Post'      => $Post,
+        ];
         $this->QBuilder->queryUpdate($query, $this->DBConn);
 
     }

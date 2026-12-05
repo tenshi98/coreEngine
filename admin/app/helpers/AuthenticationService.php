@@ -169,10 +169,20 @@ class AuthenticationService {
             // Retorno de datos
             return ["code" => 500, "message" => "Error en Obtencion de Datos"];
         }
+        // Motor efectivo de este caso: el propio (Correo_recuperar_password_Motor) o, si es 0, el global (Config_motorEmail)
+        $motorRecuperar = (int)($SystemData['data']['Correo_recuperar_password_Motor'] ?? 0);
+        if($motorRecuperar==0){
+            $motorRecuperar = (int)$SystemData['data']['Config_motorEmail'];
+        }
         // Si no hay un motor de correos configurado
-        if($SystemData['data']['Config_motorEmail']==0){
+        if(!MailTransportFactory::esMotor($motorRecuperar)){
             // Retorno de datos
             return ["code" => 500, "message" => "No hay un motor de correos configurado"];
+        }
+        // Si el envio de este caso esta desactivado en la configuracion del sistema
+        if((int)($SystemData['data']['Correo_recuperar_password_Activo'] ?? MailTemplateService::ACTIVO_SI)!==MailTemplateService::ACTIVO_SI){
+            // Retorno de datos
+            return ["code" => 500, "message" => "El envío de correos de recuperación está desactivado"];
         }
 
         /********************* Usuario *********************/
@@ -276,18 +286,24 @@ class AuthenticationService {
         }
 
         // Mismas reglas de formato que el perfil: largo 3..255 y sin espacios
+        // El largo minimo sale de la politica (Seguridad_PasswordLargoMin, 3 por defecto)
+        $largoMin    = SecurityPolicyService::get('Seguridad_PasswordLargoMin');
         $checkData = new CheckData();
         $checkResult = $checkData->checkingData([
             'ValidarLargoMinimo'    => 'password,rePassword',
-            'ValidarLargoMinimoN'   => 3,
+            'ValidarLargoMinimoN'   => $largoMin,
             'ValidarLargoMaximo'    => 'password,rePassword',
             'ValidarLargoMaximoN'   => 255,
             'ValidarEspaciosVacios' => 'password,rePassword',
             'Post'                  => $POST,
         ]);
         if(($checkResult['status'] ?? false)!==true){
-            // Retorno de datos (primer mensaje de validación)
-            return ['code' => 400, 'message' => ($checkResult['error'][0]['message'] ?? 'Datos inválidos')];
+            // Retorno de datos (primer mensaje de validación); el de largo minimo indica el minimo vigente
+            $msg = $checkResult['error'][0]['message'] ?? 'Datos inválidos';
+            if(strpos($msg, 'mínimo de caracteres') !== false){
+                $msg = 'La contraseña debe tener al menos '.$largoMin.' caracteres';
+            }
+            return ['code' => 400, 'message' => $msg];
         }
 
         /********************* Éxito: password → token → sesiones *********************/
@@ -390,7 +406,7 @@ class AuthenticationService {
         /************************************/
         // Se generan Variables
         $arrData['TokenUser']    = $passwordService->generate();
-        $arrData['TokenExpires'] = $Operations->sumarDias($Server->fechaActual(),1).' '.$Server->horaActual();
+        $arrData['TokenExpires'] = date('Y-m-d H:i:s', time() + SecurityPolicyService::get('Seguridad_SesionDuracionSeg')); // vida de la politica (86400 s por defecto)
 
         /************************************/
         // Se cargan las clases
@@ -455,7 +471,7 @@ class AuthenticationService {
         $arrData = [];
         // Se generan Variables
         $arrData['TokenUser']    = $passwordService->generate();
-        $arrData['TokenExpires'] = $Operations->sumarDias($Server->fechaActual(),1).' '.$Server->horaActual();
+        $arrData['TokenExpires'] = date('Y-m-d H:i:s', time() + SecurityPolicyService::get('Seguridad_SesionDuracionSeg')); // vida de la politica (86400 s por defecto)
 
         /************************************/
         // Se rota el token en la fila de acceso activa para que la base de datos
@@ -633,15 +649,44 @@ class AuthenticationService {
             // Retorno de datos
             return ["code" => 400, "message" => "Nombre es obligatorio"];
         }
+        // Captcha del login (solo si está habilitado); el código es de un solo uso
+        if ($requierePassword && !empty(ConfigAPP::APP['loginCaptchaEnabled'])) {
+            $esperado = (string)Base::instance()->get('SESSION.captcha');
+            Base::instance()->clear('SESSION.captcha');
+            if ($esperado === '' || !isset($POST['captcha']) || !hash_equals(strtoupper($esperado), strtoupper(trim((string)$POST['captcha'])))) {
+                return ["code" => 400, "message" => "Código de verificación incorrecto"];
+            }
+        }
         // Se verifica si se trata de hacer fuerza bruta en el ingreso
         if ($bruteForceService->check($Email, $dataVars['IP_Client']) === true) {
             // Retorno de datos
-            return ["code" => 429, "message" => "Demasiados intentos fallidos, usuario bloqueado por 2 horas"];
+            return ["code" => 429, "message" => "Demasiados intentos fallidos, usuario bloqueado por " . $this->duracionLegible(SecurityPolicyService::bloqueoSegundos((int)$bruteForceService->lastFallos))];
         }
 
         // Retorno de datos vacio
         return [];
 
+    }
+
+    /******************************************************************************/
+    /**
+     * Convierte segundos en una duracion legible redondeada (minutos u horas).
+     *
+     * @param int $seg Segundos.
+     *
+     * @return string Ej.: "2 horas", "1 hora", "30 minutos", "1 minuto", "10 segundos".
+     */
+    private function duracionLegible($seg){
+        $seg = max(0, (int)$seg);
+        if ($seg >= 3600) {
+            $h = (int)round($seg / 3600);
+            return $h . ($h === 1 ? ' hora' : ' horas');
+        }
+        if ($seg >= 60) {
+            $m = (int)round($seg / 60);
+            return $m . ($m === 1 ? ' minuto' : ' minutos');
+        }
+        return $seg . ($seg === 1 ? ' segundo' : ' segundos');
     }
 
     /******************************************************************************/
@@ -655,7 +700,22 @@ class AuthenticationService {
      */
     private function checkCountry($errors){
         // Validaciones
-        $loc = Web\Geo::instance()->location();
+        // Caché F3 aislada (carpeta propia, TTL 1 hora) para no consultar geoplugin en cada intento
+        $f3    = Base::instance();
+        $ip    = (string)$f3->get('IP');
+        $dir   = __DIR__ . '/../../security/cache_geo/';
+        $cache = null;
+        if (is_dir($dir) || @mkdir($dir, 0750, true)) {
+            $cache = new Cache('folder=' . $dir);
+        }
+        $key = 'geo.' . md5($ip);
+        $loc = $cache ? $cache->get($key) : false;
+        if (!is_array($loc)) {
+            $loc = Web\Geo::instance()->location();
+            if ($cache && is_array($loc) && !empty($loc['country_code'])) {
+                $cache->set($key, $loc, 3600);
+            }
+        }
         // Si no esta en chile
         if (isset($loc['country_code']) && $loc['country_code']!='CL') {
             // Retorno de datos
@@ -874,13 +934,13 @@ class AuthenticationService {
             // Se cargan las clases
             $mailService = new MailService();
             // Se entrega la info para el envio del correo
-            $Respuesta = $mailService->sendPasswordReset($f3, $dataUser, $SystemData, $ResetURL);
+            $Respuesta = $mailService->sendPasswordReset($f3, $dataUser, $ResetURL, self::RESET_EXPIRY_MINUTES);
 
-            // Si no es la respuesta esperada
-            if ($Respuesta!==true) {
+            // Si el envio no fue exitoso (MailResult; el detalle ya quedo en el log del servidor)
+            if (!($Respuesta instanceof MailResult) || $Respuesta->ok!==true) {
                 // Se invalida el token y se retorna el error
                 $this->userRepository->markResetTokenUsed($idToken);
-                return ['code' => 500, 'message' => $Respuesta];
+                return ['code' => 500, 'message' => 'No se ha podido enviar el correo, contacte con el administrador'];
             }
         }catch (\Throwable $e) {
             // Se invalida el token y se retorna el error

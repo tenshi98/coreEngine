@@ -91,6 +91,31 @@ class SystemConfigService {
         'usuariosPermisosMaquinas'      => ['int', 1],
         'idOpcionesGen_39'              => ['int', 1],
         'idOpcionesGen_40'              => ['int', 1],
+        // Seguridad y sesion (RF-020): rangos en SecurityPolicyService::DEFAULTS y en el dataCheck de sistemaOpciones
+        'Seguridad_SesionInactividadSeg'   => ['int', 86400],
+        'Seguridad_SesionDuracionSeg'      => ['int', 86400],
+        'Seguridad_BloqueoIntentos'        => ['int', 5],
+        'Seguridad_BloqueoBaseSeg'         => ['int', 7200],
+        'Seguridad_BloqueoMaxSeg'          => ['int', 7200],
+        'Seguridad_PasswordLargoMin'       => ['int', 3],
+        'Seguridad_RetencionAuditoriaDias' => ['int', 0],
+        'Seguridad_RetencionCorreosDias'   => ['int', 0],
+        'Seguridad_RetencionRateLimitDias' => ['int', 0],
+        // Limites del asistente (D-27): no pasan por securityPolicy.json (las lee el motor desde la BD)
+        'AsistenteCorreos_TopeIAGlobalUsd' => ['int', 0],
+        'AsistenteCorreos_AdjuntosMaxMB'   => ['int', 2048],
+        'AsistenteCorreos_FallosJobAlerta' => ['int', 3],
+        // Correos del sistema por caso de uso (MailTemplateService): Activo (1 = No, 2 = Si), Motor (0 = el global Config_motorEmail,
+        // 1 SMTP, 2 Gmail, 3 SendingBlue) y CC (correos separados por coma). Casos: InternalFunctionsPlantillasCorreo::casosConfigurables()
+        'Correo_recuperar_password_Activo'  => ['int', 2],
+        'Correo_recuperar_password_Motor'   => ['int', 0],
+        'Correo_recuperar_password_CC'      => ['string', ''],
+        'Correo_reserva_creada_Activo'      => ['int', 2],
+        'Correo_reserva_creada_Motor'       => ['int', 0],
+        'Correo_reserva_creada_CC'          => ['string', ''],
+        'Correo_reserva_actualizada_Activo' => ['int', 2],
+        'Correo_reserva_actualizada_Motor'  => ['int', 0],
+        'Correo_reserva_actualizada_CC'     => ['string', ''],
     ];
 
     /*******************************************************************/
