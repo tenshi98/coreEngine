@@ -68,7 +68,7 @@ class ConfigAPP{
 
         /***********************************************************************
          * Filas máximas de una exportación a Excel (más allá de N_MaxItems).
-         * Se lee por bloques de N_MaxItems; FunctionsExportExcel::maxRows()
+         * Se lee por bloques de N_MaxItems; FunctionsExportData::maxRows()
          * lo acota entre N_MaxItems y 100000. Env: MAX_EXPORT_ROWS.
          **********************************************************************/
         'N_MaxExportRows'         => ENV_MAX_EXPORT_ROWS,
@@ -166,6 +166,10 @@ class ConfigAPP{
         'rateLimiterUserMaxAttempts'    => 240,
         'rateLimiterUserWindowSeconds'  => 480,
         'errorLogFile'                  => __DIR__ . '/../../security/error.log',
+        // Captcha F3 (\Image::captcha) en el login; desactivado por defecto
+        'loginCaptchaEnabled'           => false,
+        // Carpeta base permitida para adjuntos de correo (SmtpMailTransport y BrevoMailTransport, campo opcional 'attachments')
+        'mailAttachmentsBasePath'       => __DIR__ . '/../../public/upload/',
 
         /***********************************************************************
          * Seguridad
@@ -185,6 +189,34 @@ class ConfigAPP{
             'POST /install/database',
             'POST /install/summary',
             'POST /install/finish',
+        ],
+
+        /**********************************************************************
+         * IDEMPOTENCIA DE ESCRITURAS (ADR-0034, IdempotencyKey)
+         * idempotenciaEnabled:        Habilita el mecanismo (solo actúa si el cliente envía la clave)
+         * idempotenciaHeaderName:     Cabecera HTTP que transporta la clave de operación
+         * idempotenciaFieldName:      Campo del cuerpo (formularios nativos) que la transporta
+         * idempotenciaTtl:            Segundos que se conserva la respuesta reproducible
+         * idempotenciaTimeout:        Segundos tras los que una clave "en proceso" puede retomarse
+         * idempotenciaWait:           Segundos que espera una petición concurrente con la misma clave antes de responder 409
+         * idempotenciaRequiredRoutes: Rutas ("VERBO /ruta" o "/ruta") que EXIGEN la clave (428 si falta)
+         **********************************************************************/
+        'idempotenciaEnabled'        => true,
+        'idempotenciaHeaderName'     => 'X-Idempotency-Key',
+        'idempotenciaFieldName'      => '_idem',
+        'idempotenciaTtl'            => 86400,
+        'idempotenciaTimeout'        => 60,
+        'idempotenciaWait'           => 10,
+        'idempotenciaRequiredRoutes' => [
+            // Altas de pagos de facturacion (compras y ventas)
+            'POST /gestionDocumentos/compras/listado/pagos',
+            'POST /gestionDocumentos/ventas/listado/pagos',
+            // Alta de pagos desde campanas (misma accion gestionDocumentosPagos->Insert)
+            'POST /gestionCampanas/pagos/listado/pagos',
+            // Altas de movimientos de bodega (ingreso, egreso y traspaso)
+            'POST /gestionBodegas/ingresos/listado',
+            'POST /gestionBodegas/egresos/listado',
+            'POST /gestionBodegas/traspaso/listado',
         ],
 
     ];
