@@ -49,12 +49,17 @@ class Response {
     public static function json($status, $message, $data = null) {
 
         // Definir código de respuesta HTTP
-        http_response_code($status);
+        // El 419 no existe en el mapa de Apache (sale como 500): se fija la linea de estado explicita
+        if ((int) $status === 419) {
+            header('HTTP/1.1 419 Page Expired', true, 419);
+        } else {
+            http_response_code($status);
+        }
 
         // Headers de respuesta
         header('Content-Type: application/json; charset=utf-8');
         header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE');
-        header('Access-Control-Allow-Headers: Content-Type, Authorization, X-CSRF-Token');
+        header('Access-Control-Allow-Headers: Content-Type, Authorization, X-CSRF-Token, X-Idempotency-Key');
         header('Access-Control-Allow-Origin: *');
         header('Access-Control-Allow-*');
 
@@ -74,7 +79,10 @@ class Response {
         ];
 
         // Codificar y enviar respuesta
-        echo json_encode($response, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $encoded = json_encode($response, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        // Cierra la clave de idempotencia (guarda la respuesta 2xx o libera en error)
+        self::closeIdempotency($status, $encoded);
+        echo $encoded;
         // Detengo la ejecucion
         exit;
 
@@ -155,7 +163,10 @@ class Response {
         header('Access-Control-Allow-Origin: *');
 
         // Codificar y enviar respuesta
-        echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $encoded = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        // Cierra la clave de idempotencia (guarda la respuesta 2xx o libera en error)
+        self::closeIdempotency($status, $encoded);
+        echo $encoded;
         // Detengo la ejecucion
         exit;
 
@@ -185,10 +196,29 @@ class Response {
         header('Access-Control-Allow-Origin: *');
 
         // Codificar y enviar respuesta
-        echo json_encode(["success" => $success, "message" => $message], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $encoded = json_encode(["success" => $success, "message" => $message], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        // Cierra la clave de idempotencia (guarda la respuesta 2xx o libera en error)
+        self::closeIdempotency(200, $encoded);
+        echo $encoded;
         // Detengo la ejecucion
         exit;
 
+    }
+
+    /**
+     * Cierra la clave de idempotencia de la petición (si la hay) antes de enviar la respuesta.
+     *
+     * No hace nada si la clase no está cargada o la petición no reclamó ninguna clave.
+     *
+     * @param int         $status  Código HTTP de la respuesta.
+     * @param string|null $encoded Cuerpo JSON ya codificado.
+     *
+     * @return void
+     */
+    private static function closeIdempotency($status, $encoded) {
+        if (class_exists('IdempotencyKey', false)) {
+            IdempotencyKey::finish((int)$status, $encoded);
+        }
     }
 
 }
