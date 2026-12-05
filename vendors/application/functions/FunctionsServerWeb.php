@@ -510,25 +510,31 @@ class FunctionsServerWeb {
         $contexto = stream_context_create(['http' => ['timeout' => 10, 'follow_location' => 0]]);
 
         // Consulta al servicio geoplugin con HTTPS e IP codificada (urlencode); si el
-        // HTTPS falla se reintenta una sola vez por HTTP como respaldo del proveedor
+        // HTTPS falla se usa \Web\Geo de F3 como respaldo (consulta al mismo proveedor por HTTP)
+        $ipdat = null;
         $respuesta = @file_get_contents('https://www.geoplugin.net/json.gp?ip=' . urlencode($IP_Cliente), false, $contexto);
-        if ($respuesta === false) {
+        if ($respuesta !== false) {
+            // Decodificación del JSON de respuesta con verificación explícita del resultado
+            $ipdat = json_decode($respuesta);
+            if ($ipdat === null) {
+                return ['success' => false, 'error' => 'La respuesta del servicio geoplugin no es un JSON válido'];
+            }
+        } else {
             $errorRed = error_get_last();
-            error_log('[FunctionsServerWeb::obtenerInfoIp] Falla consultando por HTTPS (' . ($errorRed['message'] ?? 'sin detalle') . '); se reintenta por HTTP');
-            $respuesta = @file_get_contents('http://www.geoplugin.net/json.gp?ip=' . urlencode($IP_Cliente), false, $contexto);
-        }
-
-        // Si no hubo respuesta, se registra el error real y se retorna un error controlado
-        if ($respuesta === false) {
-            $errorRed = error_get_last();
-            error_log('[FunctionsServerWeb::obtenerInfoIp] ' . ($errorRed['message'] ?? 'Sin respuesta del servicio geoplugin'));
-            return ['success' => false, 'error' => 'No se pudo consultar la información de la IP'];
-        }
-
-        // Decodificación del JSON de respuesta con verificación explícita del resultado
-        $ipdat = json_decode($respuesta);
-        if ($ipdat === null) {
-            return ['success' => false, 'error' => 'La respuesta del servicio geoplugin no es un JSON válido'];
+            error_log('[FunctionsServerWeb::obtenerInfoIp] Falla consultando por HTTPS (' . ($errorRed['message'] ?? 'sin detalle') . '); se usa Web\\Geo como respaldo');
+            $loc = \Web\Geo::instance()->location($IP_Cliente);
+            if (!is_array($loc)) {
+                return ['success' => false, 'error' => 'No se pudo consultar la información de la IP'];
+            }
+            // Se normalizan las claves de F3 (snake_case) al formato geoplugin_* usado abajo
+            $ipdat = (object)[
+                'geoplugin_city'          => $loc['city']           ?? '',
+                'geoplugin_region'        => $loc['region_name']    ?? '',
+                'geoplugin_regionCode'    => $loc['region_code']    ?? '',
+                'geoplugin_countryCode'   => $loc['country_code']   ?? '',
+                'geoplugin_countryName'   => $loc['country_name']   ?? '',
+                'geoplugin_continentName' => $loc['continent_name'] ?? '',
+            ];
         }
 
         // Valida que la respuesta contenga un código de país válido de 2 caracteres antes de procesar
