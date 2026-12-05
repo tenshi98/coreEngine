@@ -56,6 +56,12 @@ class ControllerBase {
         // Verificación central de CSRF (solo métodos de escritura)
         CsrfToken::guard($f3);
 
+        // Idempotencia de escrituras (solo si el cliente envía la clave; ADR-0034).
+        // Va después del CSRF y antes de cualquier transacción del controlador.
+        if (class_exists('IdempotencyKey')) {
+            IdempotencyKey::guard($f3, $this->DBConn);
+        }
+
     }
 
     /************************************************************************************************************/
@@ -728,199 +734,6 @@ class ControllerBase {
 
     /************************************************************************************************************/
     /**
-     * Gestiona la selección del método de envío de correo electrónico basado en un tipo específico.
-     *
-     * Esta función actúa como un despachador (dispatcher) que redirige la solicitud de envío
-     * hacia diferentes proveedores o protocolos (SMTP, Gmail o Sendinblue) según el valor
-     * del parámetro $type.
-     *
-     * @param object $UserData  Instancia de datos de sesión.
-     * @param object $BASE      Instancia de datos de configuración.
-     * @param mixed  $query     Objeto o arreglo con la información específica del correo a enviar (destinatario, asunto, contenido).
-     * @param int    $type      Identificador del método de envío: 1 para SMTP, 2 para Gmail, 3 para Sendinblue.
-     *
-     * @return mixed Resultado de la ejecución de la función de envío seleccionada.
-     */
-    public function Base_SelectMail($UserData, $BASE, $query, $type){
-
-        /********************** Si todo esta ok **********************/
-        // Evalúa el parámetro de tipo para determinar el controlador de correo correspondiente
-        switch ($type) {
-            // Ejecuta el envío a través de una configuración SMTP estándar
-            case 1: $Response = $this->Base_SMTPMail($UserData, $BASE, $query); break;
-            // Ejecuta el envío utilizando la API o configuración específica de Gmail
-            case 2: $Response = $this->Base_GMail($UserData, $BASE, $query); break;
-            // Ejecuta el envío a través del servicio externo Sendinblue (Brevo)
-            case 3: $Response = $this->Base_SendingBlue($UserData, $BASE, $query); break;
-        }
-        /**********************  Retorno datos  **********************/
-        // Retorna la respuesta obtenida del método de envío invocado
-        return $Response;
-    }
-
-    /************************************************************************************************************/
-    /**
-     * Procesa y envía un correo electrónico utilizando el protocolo SMTP.
-     *
-     * Esta función extrae la información de configuración del sistema y redes sociales
-     * desde la sesión del usuario, prepara una estructura de datos para la plantilla
-     * y utiliza la clase MailSender para realizar el envío físico del mensaje.
-     *
-     * @param object $UserData  Instancia de datos de sesión.
-     * @param object $BASE      Instancia de datos de configuración.
-     * @param mixed  $query     Objeto o arreglo con la información específica del correo a enviar (destinatario, asunto, contenido).
-     *
-     * @return mixed Retorna el resultado del envío si es exitoso, o false en caso de fallo.
-     */
-    protected function Base_SMTPMail($UserData, $BASE, $query){
-
-        /********************** Si todo esta ok **********************/
-        // Construye el arreglo de datos que se inyectarán en la plantilla de correo
-        $TemplateData = [
-            'Sistema_IMGLogo'   => $UserData['Sistema_IMGLogo'],
-            'Sistema_Direccion' => $UserData['Sistema_Direccion'],
-            'Sistema_Email'     => $UserData['Sistema_Email'],
-            'Social_X'          => $UserData['Social_X'],
-            'Social_Facebook'   => $UserData['Social_Facebook'],
-            'Social_Instagram'  => $UserData['Social_Instagram'],
-            'Social_Linkedin'   => $UserData['Social_Linkedin'],
-            'baseUrl'           => $BASE,
-        ];
-
-        // Inicializa el controlador de envíos de correo
-        $mailSender = new MailSender();
-        // Ejecuta el envío SMTP pasando la configuración de la plantilla y los datos del mensaje
-        $result     = $mailSender->sendSMTPMail($TemplateData, $query); //Envio por correo normal
-
-        /**********************  Retorno datos  **********************/
-        // Evalúa la respuesta del emisor y retorna el resultado o un booleano falso si no hubo respuesta positiva
-        return ($result) ? $result : false;
-    }
-
-    /************************************************************************************************************/
-    /**
-     * Procesa y envía un correo electrónico utilizando la integración específica de Gmail.
-     *
-     * Esta función recopila la configuración visual, corporativa y de redes sociales desde
-     * la sesión activa del usuario. A diferencia del método SMTP estándar, esta función
-     * incluye el parámetro 'MainPathUrl' en el conjunto de datos de la plantilla antes de
-     * delegar el envío a la clase MailSender mediante el método especializado para Gmail.
-     *
-     * @param object $UserData  Instancia de datos de sesión.
-     * @param object $BASE      Instancia de datos de configuración.
-     * @param mixed  $query     Objeto o arreglo con la información específica del correo a enviar (destinatario, asunto, contenido).
-     *
-     * @return mixed Retorna el objeto de respuesta del envío si es exitoso, o false en caso de error o ausencia de resultado.
-     */
-    protected function Base_GMail($UserData, $BASE, $query){
-
-        /********************** Si todo esta ok **********************/
-        // Construye el arreglo de datos que se inyectarán en la plantilla de correo
-        $TemplateData = [
-            'Sistema_IMGLogo'   => $UserData['Sistema_IMGLogo'],
-            'Sistema_Direccion' => $UserData['Sistema_Direccion'],
-            'Sistema_Email'     => $UserData['Sistema_Email'],
-            'Social_X'          => $UserData['Social_X'],
-            'Social_Facebook'   => $UserData['Social_Facebook'],
-            'Social_Instagram'  => $UserData['Social_Instagram'],
-            'Social_Linkedin'   => $UserData['Social_Linkedin'],
-            'baseUrl'           => $BASE,
-            'MainPathUrl'       => $UserData['MainPathUrl'],
-        ];
-
-        // Inicializa el controlador de envíos de correo
-        $mailSender = new MailSender();
-        // Ejecuta el envío a través del canal específico configurado para Gmail
-        $result     = $mailSender->sendGMail($TemplateData, $query);    //Envio por gmail
-
-        /**********************  Retorno datos  **********************/
-        // Evalúa la respuesta del emisor y retorna el resultado o un booleano falso si no hubo respuesta positiva
-        return ($result) ? $result : false;
-    }
-
-    /************************************************************************************************************/
-    /**
-     * Gestiona el envío de correos electrónicos a través del servicio externo SendingBlue (Brevo).
-     *
-     * Esta función extrae los metadatos corporativos y de redes sociales desde la sesión
-     * del usuario para configurar la apariencia de la plantilla de correo. Posteriormente,
-     * delega la ejecución técnica a la clase MailSender utilizando su método específico
-     * para la API de SendingBlue.
-     *
-     * @param object $UserData  Instancia de datos de sesión.
-     * @param object $BASE      Instancia de datos de configuración.
-     * @param mixed  $query     Objeto o arreglo con la información específica del correo a enviar (destinatario, asunto, contenido).
-     *
-     * @return mixed Retorna el objeto de respuesta del servicio SendingBlue si la operación es exitosa, o false en caso contrario.
-     */
-    protected function Base_SendingBlue($UserData, $BASE, $query){
-
-        /********************** Si todo esta ok **********************/
-        // Construye el arreglo de datos que se inyectarán en la plantilla de correo
-        $TemplateData = [
-            'Sistema_IMGLogo'   => $UserData['Sistema_IMGLogo'],
-            'Sistema_Direccion' => $UserData['Sistema_Direccion'],
-            'Sistema_Email'     => $UserData['Sistema_Email'],
-            'Social_X'          => $UserData['Social_X'],
-            'Social_Facebook'   => $UserData['Social_Facebook'],
-            'Social_Instagram'  => $UserData['Social_Instagram'],
-            'Social_Linkedin'   => $UserData['Social_Linkedin'],
-            'baseUrl'           => $BASE,
-        ];
-
-        // Inicializa el controlador de envíos de correo
-        $mailSender = new MailSender();
-        // Invoca el método de envío especializado para la API de SendingBlue/Brevo
-        $result     = $mailSender->sendSendingBlueMail($TemplateData, $query);    //Envio por Sending Blue
-
-        /**********************  Retorno datos  **********************/
-        // Evalúa la respuesta del emisor y retorna el resultado o un booleano falso si no hubo respuesta positiva
-        return ($result) ? $result : false;
-    }
-
-    /************************************************************************************************************/
-    /**
-     * Genera una previsualización o prueba técnica de la plantilla de correo electrónico sin realizar un envío real.
-     *
-     * Esta función recopila los datos de identidad corporativa y redes sociales de la sesión
-     * del usuario para integrarlos en el motor de plantillas. Se utiliza principalmente
-     * para verificar la renderización, la estructura del contenido y validar los datos
-     * antes de proceder con un envío definitivo a través de un servidor de correo.
-     *
-     * @param object $UserData  Instancia de datos de sesión.
-     * @param object $BASE      Instancia de datos de configuración.
-     * @param mixed  $query     Parámetros dinámicos y contenido específico que se inyectarán en la plantilla de prueba.
-     *
-     * @return mixed Retorna el contenido procesado de la plantilla o el estado del test si es exitoso; de lo contrario, false.
-     */
-    protected function Base_TestMailTemplate($UserData, $BASE, $query){
-
-        /********************** Si todo esta ok **********************/
-
-        // Construye el arreglo de datos que se inyectarán en la plantilla de correo
-        $TemplateData = [
-            'Sistema_IMGLogo'   => $UserData['Sistema_IMGLogo'],
-            'Sistema_Direccion' => $UserData['Sistema_Direccion'],
-            'Sistema_Email'     => $UserData['Sistema_Email'],
-            'Social_X'          => $UserData['Social_X'],
-            'Social_Facebook'   => $UserData['Social_Facebook'],
-            'Social_Instagram'  => $UserData['Social_Instagram'],
-            'Social_Linkedin'   => $UserData['Social_Linkedin'],
-            'baseUrl'           => $BASE,
-        ];
-
-        // Inicializa el controlador de envíos de correo
-        $mailSender = new MailSender();
-        // Ejecuta el método de prueba que procesa la plantilla pero omite la instrucción de envío (dispatch)
-        $result     = $mailSender->testMailTemplate($TemplateData, $query);    //Se obtiene solo las respuesta
-
-        /**********************  Retorno datos  **********************/
-        // Evalúa la respuesta del emisor y retorna el resultado o un booleano falso si no hubo respuesta positiva
-        return ($result) ? $result : false;
-    }
-
-    /************************************************************************************************************/
-    /**
      * Traduce la ruta del sistema de archivos de un controlador a su ruta de vista correspondiente.
      *
      * Esta función asume una arquitectura de carpetas basada en convenciones donde las rutas
@@ -1010,7 +823,7 @@ class ControllerBase {
      *
      * @example
      * ```php
-     *  $max     = FunctionsExportExcel::maxRows();
+     *  $max     = FunctionsExportData::maxRows();
      *  $arrList = $this->Base_GetListChunked($query, $max);
      *  $data    = array_slice($arrList['data'], 0, $max);
      *  $truncated = count($arrList['data']) > $max;
@@ -1133,8 +946,8 @@ class ControllerBase {
                         // Verifica que el campo tenga un valor no vacío en POST.
                         if (isset($_POST[$field]) && $_POST[$field] !== '') {
                             // Agrega comodines al valor para realizar una coincidencia parcial.
-                            $parts[]  = $Transx.'.'.$field.' LIKE %?%';
-                            $params[] = $_POST[$field];
+                            $parts[]  = $Transx.'.'.$field.' LIKE ?';
+                            $params[] = '%'.addcslashes((string)$_POST[$field], '%_\\').'%';
                         }
                     }
                     break;
