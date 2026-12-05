@@ -1,0 +1,4 @@
+Estimado {{nombre}} {{apellido}}
+
+Se ha generado una nueva reserva.
+Tiene el estado: {{estado}}
