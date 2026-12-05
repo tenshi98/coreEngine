@@ -15,6 +15,7 @@ if(isset($data['UserData']['UserType'])&&$data['UserData']['UserType']==1){ ?>
                 <li><a href="<?php echo $BASE.'/Core/administracion/bloqueo-usuarios/listAll'; ?>">   <i class="bi bi-card-list text-color-blue"></i> Usuarios Bloqueados</a></li>
                 <li class="divider"></li>
                 <li><a href="<?php echo $BASE.'/Core/plataforma/configuracion/resumen'; ?>">  <i class="bi bi-card-list text-color-blue"></i> Configuracion Sistema</a></li>
+                <li><a href="<?php echo $BASE.'/Core/plataforma/plantillasCorreo/listAll'; ?>"> <i class="bi bi-envelope-paper text-color-blue"></i> Plantillas de Correo</a></li>
                 <li><a href="<?php echo $BASE.'/Core/plataforma/instalacion/resumen'; ?>">    <i class="bi bi-card-list text-color-blue"></i> Instalacion de Modulos</a></li>
                 <li><a href="<?php echo $BASE.'/Core/plataforma/rutas/listado'; ?>">          <i class="bi bi-card-list text-color-blue"></i> Comparación Rutas</a></li>
                 <li><a href="<?php echo $BASE.'/Core/plataforma/testeos/resumen'; ?>">        <i class="bi bi-clipboard-check text-color-blue"></i> Sistema de Testeos</a></li>
@@ -31,18 +32,12 @@ if(isset($data['UserData']['UserType'])&&$data['UserData']['UserType']==1){ ?>
             <ul>
                 <li class="dropdown-tittle">Pruebas Notificaciones</li>
                 <?php
-                //Se condiciona el motor de Email
-                switch ($data['UserData']["Config_motorEmail"]) {
-                    case 1: echo '<li><a href="'.$BASE.'/Core/testeos/send_SMTPMail">    <i class="bx bx-mail-send    text-color-green-dark"></i> Envío Correo SMTP</a></li>';break;
-                    case 2: echo '<li><a href="'.$BASE.'/Core/testeos/send_GMail">       <i class="bi bi-google       text-color-green-dark"></i> Envío Correo GMail</a></li>';break;
-                    case 3: echo '<li><a href="'.$BASE.'/Core/testeos/send_SendingBlue"> <i class="ri-mail-open-line  text-color-green-dark"></i> Envío Correo SendingBlue</a></li>';break;
-                }
+                //Envio de correo de prueba (el motor se elige en el formulario)
+                echo '<li><a href="'.$BASE.'/Core/testeos/send_Mail"> <i class="bx bx-mail-send text-color-green-dark"></i> Envío Correo de Prueba</a></li>';
                 //Se condiciona el uso de Whatsapp
                 if($data['UserData']["sistemaUsoWhatsapp"] === 2){
                     echo '<li><a href="'.$BASE.'/Core/testeos/send_Whatsapp">       <i class="bi bi-whatsapp     text-color-green-dark"></i> Envío Mensaje Whatsapp</a></li>';
                 } ?>
-                <li class="divider"></li>
-                <li><a href="<?php echo $BASE.'/Core/testeos/send_mailTemplateSelect'; ?>">  <i class="bx bx-mail-send text-color-green-dark"></i> Prueba Plantilla Email</a></li>
                 <li class="divider"></li>
             </ul>
         </li>
