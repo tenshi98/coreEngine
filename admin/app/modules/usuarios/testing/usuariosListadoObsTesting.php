@@ -78,6 +78,16 @@ class usuariosListadoObsTesting extends ControllerBase {
     }
 
     /*******************************************************************/
+    // El instalador lista el controlador en RutaController() (cadena CSV)
+    /*******************************************************************/
+    private function instaladorListaControlador(string $instalador, string $controlador): bool{
+        if (!preg_match('/function\s+RutaController\s*\(\)\s*\{(.*?)return\s+\$RutaController/s', $instalador, $m)) {
+            return false;
+        }
+        return preg_match('/[\'"],?'.preg_quote($controlador, '/').'[\'"]/', $m[1]) === 1;
+    }
+
+    /*******************************************************************/
     // Fuente del controlador bajo prueba
     /*******************************************************************/
     private function fuenteControlador(): string{
@@ -459,14 +469,17 @@ class usuariosListadoObsTesting extends ControllerBase {
             $this->addCase($results, 'transaccion_'.$metodo,
                 str_contains($cuerpo, 'Base_transactionBegin()')
                 && str_contains($cuerpo, 'Base_transactionCommit()')
-                && str_contains($cuerpo, 'failOperation('),
-                $metodo.'() debe usar Begin/Commit y failOperation (rollback gestionado)');
+                && str_contains($cuerpo, 'Base_transactionRollback()')
+                && preg_match('/Base_transactionRollback\(\);\s*(?:\/\/[^\n]*\s*)*(?:if \(is_array\([^\n]*\) \{\s*(?:\/\/[^\n]*\s*)*Response::error\([^\n]*\);\s*\}\s*(?:\/\/[^\n]*\s*)*)?Response::error\(\'[^\']+\', 500, \$Response\[\'error\'\] \?\? \'\'\);/', $cuerpo) === 1,
+                $metodo.'() debe usar Begin/Commit y revertir con Base_transactionRollback() + Response::error(500) ante la falla de la operacion');
             $this->addCase($results, 'transaccion_orden_'.$metodo,
                 strpos($cuerpo, 'Base_transactionBegin()') < strpos($cuerpo, $operacion)
                 && strpos($cuerpo, $operacion) < strpos($cuerpo, 'Base_transactionCommit()'),
                 $metodo.'() debe abrir la transaccion antes de escribir y confirmarla despues');
             $this->addCase($results, 'falla_antes_de_commit_'.$metodo,
-                strpos($cuerpo, 'failOperation(') < strpos($cuerpo, 'Base_transactionCommit()'),
+                strpos($cuerpo, $operacion) !== false
+                && strpos($cuerpo, 'Base_transactionRollback()', (int)strpos($cuerpo, $operacion)) !== false
+                && strpos($cuerpo, 'Base_transactionRollback()', (int)strpos($cuerpo, $operacion)) < strpos($cuerpo, 'Base_transactionCommit()'),
                 $metodo.'() debe revertir por falla antes de confirmar');
             $this->addCase($results, 'respuesta_'.$metodo, str_contains($cuerpo, 'Response::success($Response[\'data\'])'),
                 $metodo.'() no responde con Response::success()');
@@ -617,7 +630,7 @@ class usuariosListadoObsTesting extends ControllerBase {
         // Desinstalacion: el controlador debe estar en RutaController()
         /*====================================*/
         $this->addCase($results, 'instalador_desinstala_controlador',
-            str_contains($this->fuenteInstalador(), "\$RutaController .= ',\"usuariosListadoObs\"'"),
+            $this->instaladorListaControlador($this->fuenteInstalador(), 'usuariosListadoObs'),
             'RutaController() no lista usuariosListadoObs y dejaria rutas huerfanas al desinstalar');
 
         /************************************/
