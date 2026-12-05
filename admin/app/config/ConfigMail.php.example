@@ -20,6 +20,8 @@ define('ENV_MAIL_GMAIL_PASSWORD', getenv('MAIL_GMAIL_PASSWORD'));
 
 define('ENV_MAIL_SENDINGBLUE_SERVERURL', getenv('MAIL_SENDINGBLUE_SERVERURL'));
 define('ENV_MAIL_SENDINGBLUE_SERVERAPI', getenv('MAIL_SENDINGBLUE_SERVERAPI'));
+define('ENV_MAIL_SENDINGBLUE_USEREMAIL', getenv('MAIL_SENDINGBLUE_USEREMAIL'));
+define('ENV_MAIL_SENDINGBLUE_USERNAME', getenv('MAIL_SENDINGBLUE_USERNAME'));
 
 /*******************************************************************************************************************/
 /*                                              Se define la clase                                                 */
@@ -50,6 +52,9 @@ class ConfigMail{
     const SendingBlueSender = [
         'SERVERURL'   => ENV_MAIL_SENDINGBLUE_SERVERURL,
         'SERVERAPI'   => ENV_MAIL_SENDINGBLUE_SERVERAPI,
+        // Remitente verificado en Brevo (correo y nombre visible)
+        'USEREMAIL'   => ENV_MAIL_SENDINGBLUE_USEREMAIL,
+        'USERNAME'    => ENV_MAIL_SENDINGBLUE_USERNAME,
     ];
 
 }
