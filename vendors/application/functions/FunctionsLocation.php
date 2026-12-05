@@ -107,6 +107,174 @@ class FunctionsLocation {
 
 	/******************************************************************************/
     /**
+     * Construye la URL HTTPS de la API Google Static Maps (reemplaza a \Web\Google\StaticMap de F3,
+     * que usa http:// y expone la API key en claro).
+     *
+     * ATENCIÓN: la URL incluye la ApiKey; no entregarla al navegador si la key no está restringida
+     * (usar descargarMapaEstatico() para servir la imagen desde el servidor).
+     *
+     * @param array $Options Configuración:
+     *   - ApiKey   (string, obligatorio)
+     *   - center   (string, "lat,lng" o dirección; obligatorio si no hay markers)
+     *   - zoom     (int 0-21, def. 15)
+     *   - size     (string "AxB", cada lado 1-640, def. "600x400")
+     *   - scale    (int 1|2, def. 1)
+     *   - maptype  (roadmap|satellite|terrain|hybrid, def. roadmap)
+     *   - markers  (array de ['lat'=>,'lng'=>,'color'=>?,'label'=>?]; label = 1 letra/número)
+     *
+     * @return array ['success'=>true,'data'=>url] o ['success'=>false,'error'=>mensaje].
+     *
+     * @example
+     * ```php
+     * $r = $Location->urlMapaEstatico(['ApiKey' => $key, 'center' => '-33.45,-70.66', 'zoom' => 14,
+     *      'markers' => [['lat' => -33.45, 'lng' => -70.66, 'label' => 'A']]]);
+     * ```
+     */
+    public function urlMapaEstatico($Options): array {
+
+        /********************** Validaciones   **********************/
+        $ApiKey = trim((string)($Options['ApiKey'] ?? ''));
+        if ($ApiKey === '') {
+            return ['success' => false, 'error' => 'No ha ingresado una ApiKey'];
+        }
+        $zoom = (int)($Options['zoom'] ?? 15);
+        if ($zoom < 0 || $zoom > 21) {
+            return ['success' => false, 'error' => 'zoom debe estar entre 0 y 21'];
+        }
+        $size = (string)($Options['size'] ?? '600x400');
+        if (!preg_match('/^(\d{1,3})x(\d{1,3})$/', $size, $m) || $m[1] < 1 || $m[2] < 1 || $m[1] > 640 || $m[2] > 640) {
+            return ['success' => false, 'error' => 'size debe ser AxB con lados entre 1 y 640'];
+        }
+        $scale = (int)($Options['scale'] ?? 1);
+        if ($scale !== 1 && $scale !== 2) {
+            return ['success' => false, 'error' => 'scale debe ser 1 o 2'];
+        }
+        $maptype = strtolower((string)($Options['maptype'] ?? 'roadmap'));
+        if (!in_array($maptype, ['roadmap', 'satellite', 'terrain', 'hybrid'], true)) {
+            return ['success' => false, 'error' => 'maptype no permitido'];
+        }
+
+        /********************** Marcadores   **********************/
+        $markers = [];
+        foreach ((array)($Options['markers'] ?? []) as $mk) {
+            if (!is_array($mk) || !isset($mk['lat'], $mk['lng']) || !is_numeric($mk['lat']) || !is_numeric($mk['lng'])
+                || abs((float)$mk['lat']) > 90 || abs((float)$mk['lng']) > 180) {
+                return ['success' => false, 'error' => 'marcador con coordenadas invalidas'];
+            }
+            $parts = [];
+            if (!empty($mk['color'])) {
+                if (!preg_match('/^(0x[0-9a-fA-F]{6}|black|brown|green|purple|yellow|blue|gray|orange|red|white)$/', (string)$mk['color'])) {
+                    return ['success' => false, 'error' => 'color de marcador no permitido'];
+                }
+                $parts[] = 'color:' . $mk['color'];
+            }
+            if (!empty($mk['label'])) {
+                if (!preg_match('/^[A-Z0-9]$/', strtoupper((string)$mk['label']))) {
+                    return ['success' => false, 'error' => 'label de marcador debe ser 1 letra o numero'];
+                }
+                $parts[] = 'label:' . strtoupper((string)$mk['label']);
+            }
+            $parts[]   = (float)$mk['lat'] . ',' . (float)$mk['lng'];
+            $markers[] = implode('|', $parts);
+        }
+
+        $center = trim((string)($Options['center'] ?? ''));
+        if ($center === '' && empty($markers)) {
+            return ['success' => false, 'error' => 'Debe indicar center o markers'];
+        }
+
+        /********************** Construccion de URL   **********************/
+        $query = ['zoom' => $zoom, 'size' => $size, 'scale' => $scale, 'maptype' => $maptype];
+        if ($center !== '') { $query['center'] = $center; }
+        $qs = http_build_query($query, '', '&', PHP_QUERY_RFC3986);
+        foreach ($markers as $mk) {
+            $qs .= '&markers=' . rawurlencode($mk);
+        }
+        $qs .= '&key=' . rawurlencode($ApiKey);
+        $url = 'https://maps.googleapis.com/maps/api/staticmap?' . $qs;
+
+        $validacion = $this->DataValidations->validarUrlExterna($url);
+        if (empty($validacion['success'])) {
+            return ['success' => false, 'error' => $validacion['error'] ?? 'URL invalida'];
+        }
+
+        /********************** Retorno datos  **********************/
+        return ['success' => true, 'data' => $url];
+
+    }
+
+	/******************************************************************************/
+    /**
+     * Descarga la imagen del mapa estático desde el servidor (HTTPS, TLS verificado) para
+     * incrustarla en PDFs/correos o servirla sin exponer la ApiKey al cliente.
+     *
+     * @param array $Options Mismas opciones de urlMapaEstatico() más, opcionalmente,
+     *   rutaArchivo + FileNew (nombre sin extensión) para guardar el archivo.
+     *
+     * @return array ['success'=>true,'data'=>binario,'mime'=>tipo] o, con guardado,
+     *               ['success'=>true,'path'=>ruta,'mime'=>tipo]; ['success'=>false,'error'=>mensaje] si falla.
+     *
+     * @example
+     * ```php
+     * $r = $Location->descargarMapaEstatico(['ApiKey' => $key, 'center' => '-33.45,-70.66']);
+     * ```
+     */
+    public function descargarMapaEstatico($Options): array {
+
+        /********************** Validaciones   **********************/
+        $u = $this->urlMapaEstatico($Options);
+        if (empty($u['success'])) {
+            return $u;
+        }
+        if (!function_exists('curl_init')) {
+            return ['success' => false, 'error' => 'cURL no disponible'];
+        }
+
+        /********************** Descarga   **********************/
+        $maxBytes = 5 * 1024 * 1024;
+        $ch = curl_init($u['data']);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_TIMEOUT        => 15,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_PROTOCOLS      => CURLPROTO_HTTPS,
+            CURLOPT_MAXFILESIZE    => $maxBytes,
+        ]);
+        $body = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $mime = strtolower(trim(explode(';', (string)curl_getinfo($ch, CURLINFO_CONTENT_TYPE))[0]));
+        curl_close($ch);
+
+        if ($body === false || $code !== 200 || strpos($mime, 'image/') !== 0 || strlen($body) > $maxBytes) {
+            error_log('[FunctionsLocation::descargarMapaEstatico] HTTP ' . $code . ' tipo ' . $mime);
+            return ['success' => false, 'error' => 'No se pudo obtener el mapa estatico'];
+        }
+
+        /********************** Guardado opcional   **********************/
+        $FileNew     = basename((string)($Options['FileNew'] ?? ''));
+        $rutaArchivo = rtrim((string)($Options['rutaArchivo'] ?? ''), '/');
+        if ($FileNew !== '' && $rutaArchivo !== '') {
+            $ext  = ($mime === 'image/png') ? 'png' : (($mime === 'image/jpeg') ? 'jpg' : (($mime === 'image/gif') ? 'gif' : ''));
+            if ($ext === '' || !is_dir($rutaArchivo) || !is_writable($rutaArchivo)) {
+                return ['success' => false, 'error' => 'Formato o carpeta destino no validos'];
+            }
+            $path = $rutaArchivo . '/' . $FileNew . '.' . $ext;
+            if (@file_put_contents($path, $body) === false) {
+                return ['success' => false, 'error' => 'No se pudo guardar el archivo'];
+            }
+            return ['success' => true, 'path' => $path, 'mime' => $mime];
+        }
+
+        /********************** Retorno datos  **********************/
+        return ['success' => true, 'data' => $body, 'mime' => $mime];
+
+    }
+
+	/******************************************************************************/
+    /**
      * Obtiene coordenadas y dirección formateada desde la API de Geocoding de Google Maps.
      * * Convierte una dirección de texto plano en datos geográficos (Latitud y Longitud)
      * utilizando los servicios de Google. Requiere una API Key válida y activa.
