@@ -1541,6 +1541,53 @@ class gestionDocumentos extends ControllerBase {
         }
 
         /*******************************************************/
+        /*   ANTI-DUPLICADO DE DOCUMENTO (ADR-0034, capa B)    */
+        /*******************************************************/
+        // Dos entidades (p. ej. proveedores) pueden entregar el mismo numero de documento: la
+        // clave natural es (tipo, tipo de documento, entidad, N_Doc), nunca N_Doc solo.
+        // Se bloquea la fila de la entidad para serializar el check-then-insert (ADR-0002).
+        if(isset($PostData['N_Doc'], $PostData['idEntidad'], $PostData['idTipo'], $PostData['idDocumentos']) && trim((string)$PostData['N_Doc']) !== '' && (int)$PostData['idEntidad'] > 0){
+            // Se bloquea la entidad
+            $lockEnt = $this->lockRowsForUpdate('entidades_listado', 'idEntidad', [(int)$PostData['idEntidad']], $DBConn);
+            // Si falla la ejecucion, se revierte de inmediato
+            if ($lockEnt['status'] === false) {
+                // Se revierte la transaccion activa (no-op si no hay transaccion)
+                $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                // Se reporta el error
+                return ['code' => 500, 'message' => 'Error al operar con la Base de Datos', 'error' => $lockEnt['error'] ?? ''];
+            }
+            // Se genera la query
+            $query = [
+                'data'    => 'idFacturacion',
+                'table'   => 'facturacion_listado',
+                'join'    => '',
+                'where'   => 'idTipo = ? AND idDocumentos = ? AND idEntidad = ? AND N_Doc = ?',
+                'params'  => [(int)$PostData['idTipo'], (int)$PostData['idDocumentos'], (int)$PostData['idEntidad'], trim((string)$PostData['N_Doc'])],
+                'group'   => '',
+                'having'  => '',
+                'order'   => ''
+            ];
+            // Preparo los datos
+            $xParams = ['query' => $query, 'newBDConn' => $DBConn];
+            // Ejecuto la query
+            $rowDup  = $this->Base_GetByID($xParams);
+            // Si falla la ejecucion, se revierte de inmediato
+            if ($rowDup['status'] === false) {
+                // Se revierte la transaccion activa (no-op si no hay transaccion)
+                $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                // Se reporta el error
+                return ['code' => 500, 'message' => 'Error al operar con la Base de Datos', 'error' => $rowDup['error'] ?? ''];
+            }
+            // Si ya existe, se rechaza
+            if (!empty($rowDup['data'])) {
+                // Se revierte la transaccion activa (no-op si no hay transaccion)
+                $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                // Se reporta el error
+                return ['code' => 409, 'message' => 'Ya existe un documento del mismo tipo y número para esta entidad'];
+            }
+        }
+
+        /*******************************************************/
         /*              CREAR DOCUMENTO PRINCIPAL              */
         /*******************************************************/
         /************************************/

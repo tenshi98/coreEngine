@@ -812,6 +812,43 @@ class gestionDocumentosPagos extends ControllerBase {
         }
 
         /************************************/
+        // Anti-duplicado (ADR-0034, capa B): la misma referencia de pago (N_Doc) del mismo medio
+        // de pago no se registra dos veces sobre el mismo documento. El lock de la fila madre,
+        // tomado arriba, serializa el check-then-insert. Sin referencia no se puede distinguir
+        // un duplicado de una cuota legitima: ahi solo actua la clave de idempotencia (capa A).
+        if(isset($Data['N_Doc'], $Data['idDocumentoPago']) && trim((string)$Data['N_Doc']) !== ''){
+            // Se genera la query
+            $query = [
+                'data'    => 'idPago',
+                'table'   => 'facturacion_listado_pagos',
+                'join'    => '',
+                'where'   => 'idFacturacion = ? AND idDocumentoPago = ? AND N_Doc = ?',
+                'params'  => [(int)$Data['idFacturacion'], (int)$Data['idDocumentoPago'], trim((string)$Data['N_Doc'])],
+                'group'   => '',
+                'having'  => '',
+                'order'   => ''
+            ];
+            // Preparo los datos
+            $xParams = ['query' => $query, 'newBDConn' => $DBConn];
+            // Ejecuto la query
+            $rowDup  = $this->Base_GetByID($xParams);
+            // Si falla la ejecucion, se revierte de inmediato
+            if ($rowDup['status'] === false) {
+                // Se revierte la transaccion activa (no-op si no hay transaccion)
+                $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                // Se reporta el error
+                return ['code' => 500, 'message' => 'Error al operar con la Base de Datos', 'error' => $rowDup['error'] ?? ''];
+            }
+            // Si ya existe, se rechaza
+            if (!empty($rowDup['data'])) {
+                // Se revierte la transaccion activa (no-op si no hay transaccion)
+                $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                // Se reporta el error
+                return ['code' => 409, 'message' => 'Ya existe un pago con la misma referencia para este documento'];
+            }
+        }
+
+        /************************************/
         // Se genera la query
         $query = [
             'data'      => 'idFacturacion,idUsuario,idDocumentoPago,N_Doc,MontoPagado,FechaPago',
