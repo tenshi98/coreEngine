@@ -312,9 +312,6 @@ class testeos extends ControllerBase {
         $Base_delete_2 = $this->Base_delete($xParams);
 
 
-        //Base_SMTPMail
-        //Base_GMail
-        //Base_SendingBlue
 
         /*******************************************************************/
         /*                         Imprimir Datos                          */
@@ -1105,12 +1102,9 @@ class testeos extends ControllerBase {
     }
 
     /*******************************************************************/
-    // Envio de correo por SMTP (solo un correo, con uno o varios receptores)
+    // Envio de correo de prueba (un solo correo; el motor se elige en el formulario)
     /*******************************************************************/
-    public function SMTPMail($f3){
-        /************************************/
-        //Llamo a las otras clases
-        $TypeSend     = 'send_SMTPMail';
+    public function Mail($f3){
 
         /*******************************************************************/
         /*                         Imprimir Datos                          */
@@ -1118,7 +1112,7 @@ class testeos extends ControllerBase {
         //Datos enviados a la pagina
         $f3->data = [
             /*=========== Datos de la Pagina ===========*/
-            'PageTitle'       => 'Envio Correo SMTP',
+            'PageTitle'       => 'Envio Correo de Prueba',
             'PageDescription' => 'Testeos de las funciones.',
             'PageAuthor'      => ConfigAPP::SOFTWARE['SoftwareName'],
             'PageKeywords'    => ConfigAPP::SOFTWARE['SoftwareName'],
@@ -1128,71 +1122,6 @@ class testeos extends ControllerBase {
             'UserAccess'    => $this->getArrLevel($f3, $this->controllerName),
             /*===========   Funcionalidad   ===========*/
             'Fnc_FormInputs'   => $this->FormInputs,
-            'TypeSend'         => $TypeSend,
-        ];
-
-        /************************************/
-        // Se instancia la vista
-        $this->showVista(1, $this->returnRutaVista(__DIR__, 'app').'/testeos-Mail.php');
-    }
-
-    /*******************************************************************/
-    // Envio de correo por Gmail (solo un correo, con uno o varios receptores)
-    /*******************************************************************/
-    public function GMail($f3){
-        /************************************/
-        //Llamo a las otras clases
-        $TypeSend     = 'send_GMail';
-
-        /*******************************************************************/
-        /*                         Imprimir Datos                          */
-        /*******************************************************************/
-        //Datos enviados a la pagina
-        $f3->data = [
-            /*=========== Datos de la Pagina ===========*/
-            'PageTitle'       => 'Envio Correo GMail',
-            'PageDescription' => 'Testeos de las funciones.',
-            'PageAuthor'      => ConfigAPP::SOFTWARE['SoftwareName'],
-            'PageKeywords'    => ConfigAPP::SOFTWARE['SoftwareName'],
-            'TableTitle'      => 'Pruebas Unitarias de envio de Correos',
-            /*===========  Datos del usuario ===========*/
-            'UserData'      => $this->getUserData($f3),
-            'UserAccess'    => $this->getArrLevel($f3, $this->controllerName),
-            /*===========   Funcionalidad   ===========*/
-            'Fnc_FormInputs'   => $this->FormInputs,
-            'TypeSend'         => $TypeSend,
-        ];
-
-        /************************************/
-        // Se instancia la vista
-        $this->showVista(1, $this->returnRutaVista(__DIR__, 'app').'/testeos-Mail.php');
-    }
-
-    /*******************************************************************/
-    // Envio de correo por Sending Blue
-    /*******************************************************************/
-    public function SendingBlue($f3){
-        /************************************/
-        //Llamo a las otras clases
-        $TypeSend     = 'send_SendingBlue';
-
-        /*******************************************************************/
-        /*                         Imprimir Datos                          */
-        /*******************************************************************/
-        //Datos enviados a la pagina
-        $f3->data = [
-            /*=========== Datos de la Pagina ===========*/
-            'PageTitle'       => 'Envio Correo SendingBlue',
-            'PageDescription' => 'Testeos de las funciones.',
-            'PageAuthor'      => ConfigAPP::SOFTWARE['SoftwareName'],
-            'PageKeywords'    => ConfigAPP::SOFTWARE['SoftwareName'],
-            'TableTitle'      => 'Pruebas Unitarias de envio de Correos',
-            /*===========  Datos del usuario ===========*/
-            'UserData'      => $this->getUserData($f3),
-            'UserAccess'    => $this->getArrLevel($f3, $this->controllerName),
-            /*===========   Funcionalidad   ===========*/
-            'Fnc_FormInputs'   => $this->FormInputs,
-            'TypeSend'         => $TypeSend,
         ];
 
         /************************************/
@@ -1227,141 +1156,44 @@ class testeos extends ControllerBase {
         $this->showVista(1, $this->returnRutaVista(__DIR__, 'app').'/testeos-Whatsapp.php');
     }
 
-    /*******************************************************************/
-    // Seleccion de la plantilla
-    /*******************************************************************/
-    public function testMailTemplateSelect($f3){
-        /*******************************************************************/
-        /*                         Imprimir Datos                          */
-        /*******************************************************************/
-        //Datos enviados a la pagina
-        $f3->data = [
-            /*=========== Datos de la Pagina ===========*/
-            'PageTitle'       => 'Testeos email template',
-            'PageDescription' => 'Testeos email template.',
-            'PageAuthor'      => ConfigAPP::SOFTWARE['SoftwareName'],
-            'PageKeywords'    => ConfigAPP::SOFTWARE['SoftwareName'],
-            'TableTitle'      => 'Testeos email template',
-            /*===========  Datos del usuario ===========*/
-            'UserData'      => $this->getUserData($f3),
-            'UserAccess'    => $this->getArrLevel($f3, $this->controllerName),
-        ];
-
-        /************************************/
-        // Se instancia la vista
-        $this->showVista(1, $this->returnRutaVista(__DIR__, 'app').'/testeos-MailTemplateSelect.php');
-    }
-
-    /*******************************************************************/
-    // Testeo de plantillas
-    /*******************************************************************/
-    public function testMailTemplate($f3, $params){
-        /************************************/
-        // Se agrega respuesta
-        $Post = [
-            'Asunto'  => 'Cambio de contraseña',
-            'Hacia'   => 'asd@asd.cl',
-            'Mensaje' => 'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.',
-        ];
-
-        /************************************/
-        // Se genera la query
-        $query = [
-            'data'      => 'Asunto,Hacia,Mensaje',
-            'template'  => $params['id'],
-            'Post'      => $Post,
-        ];
-
-        // Recupera la información del usuario y del sistema almacenada en la sesión actual
-        $UserData = $f3->get('SESSION.DataInfo');
-        $BASE     = $f3->get('BASE');
-
-        /************************************/
-        $MailTemplate = $this->Base_TestMailTemplate($UserData, $BASE, $query);
-
-        /*******************************************************************/
-        /*                         Imprimir Datos                          */
-        /*******************************************************************/
-        //Datos enviados a la pagina
-        $f3->data = [
-            /*=========== Datos de la Pagina ===========*/
-            'PageTitle'       => 'Testeos email template',
-            'PageDescription' => 'Testeos email template.',
-            'PageAuthor'      => ConfigAPP::SOFTWARE['SoftwareName'],
-            'PageKeywords'    => ConfigAPP::SOFTWARE['SoftwareName'],
-            'TableTitle'      => 'Testeos email template',
-            /*===========  Datos del usuario ===========*/
-            'UserData'      => $this->getUserData($f3),
-            'UserAccess'    => $this->getArrLevel($f3, $this->controllerName),
-            /*===========   Funcionalidad   ===========*/
-            'MailTemplate'   => $MailTemplate,
-        ];
-
-        /************************************/
-        // Se instancia la vista
-        $this->showVista(2, $this->returnRutaVista(__DIR__, 'app').'/testeos-MailTemplate.php');
-    }
-
     /******************************************************************************/
     /*                                  DATOS                                     */
     /******************************************************************************/
     /*******************************************************************/
-    // Envio de correo por SMTP (solo un correo, con uno o varios receptores)
+    // Envio de correo de prueba por el motor elegido (plantilla `prueba_correo`; ignora si el caso esta activo)
     /*******************************************************************/
-    public function send_SMTPMail($f3){
+    public function send_Mail($f3){
 
         /************************************/
-        // Se genera la query
-        $query = [
-            'data'      => 'Asunto,Hacia,Mensaje',
-            'template'  => 1,
-            'Post'      => $_POST,
-        ];
-        // Recupera la información del usuario y del sistema almacenada en la sesión actual
-        $UserData = $f3->get('SESSION.DataInfo');
-        $BASE     = $f3->get('BASE');
-        // Ejecuto la query
-        echo $this->Base_SMTPMail($UserData, $BASE, $query);
-    }
-
-    /*******************************************************************/
-    // Envio de correo por Gmail (solo un correo, con uno o varios receptores)
-    /*******************************************************************/
-    public function send_GMail($f3){
+        // Datos del formulario (solo texto) y motor valido
+        foreach (['Hacia', 'Asunto', 'Mensaje', 'Motor'] as $campo) {
+            if (!isset($_POST[$campo]) || !is_string($_POST[$campo]) || trim($_POST[$campo]) === '') {
+                Response::error('Datos inválidos', 400, [['message' => 'No ha llenado el campo obligatorio: '.$campo.'.']]);
+            }
+        }
+        if (!MailTransportFactory::esMotor($_POST['Motor']) || !ctype_digit(trim($_POST['Motor']))) {
+            Response::error('Datos inválidos', 400, [['message' => 'El motor de correo no es válido.']]);
+        }
+        $motor = (int) $_POST['Motor'];
 
         /************************************/
-        // Se genera la query
-        $query = [
-            'data'      => 'Asunto,Hacia,Mensaje',
-            'template'  => 1,
-            'Post'      => $_POST,
-        ];
-        // Recupera la información del usuario y del sistema almacenada en la sesión actual
-        $UserData = $f3->get('SESSION.DataInfo');
-        $BASE     = $f3->get('BASE');
-        // Ejecuto la query
-        echo $this->Base_GMail($UserData, $BASE, $query);
-    }
-
-    /*******************************************************************/
-    // Envio de correo por Sending Blue
-    /*******************************************************************/
-    public function send_SendingBlue($f3){
+        // Se envia con la plantilla de prueba y el motor elegido
+        $MailTemplateService = new MailTemplateService();
+        $Result = $MailTemplateService->send($f3, 'prueba_correo', trim($_POST['Hacia']), [
+            'asunto'  => trim($_POST['Asunto']),
+            'mensaje' => trim($_POST['Mensaje']),
+            'motor'   => MailTransportFactory::MOTORES[$motor],
+        ], ['motor' => $motor, 'ignorarActivo' => true]);
 
         /************************************/
-        // Se genera la query
-        $query = [
-            'data'      => 'De_correo,De_nombre,Hacia_correo,Hacia_nombre,Asunto,Mensaje',
-            'template'  => 1,
-            'Post'      => $_POST,
-        ];
-        // Recupera la información del usuario y del sistema almacenada en la sesión actual
-        $UserData = $f3->get('SESSION.DataInfo');
-        $BASE     = $f3->get('BASE');
-        // Ejecuto la query
-        echo $this->Base_SendingBlue($UserData, $BASE, $query);
+        // Respuesta (el mensaje de error no contiene credenciales)
+        if (!$Result->ok) {
+            Response::error('No se pudo enviar el correo ('.$Result->provider.')', 500, [['message' => (string) $Result->error]]);
+        }
+        Response::success([]);
 
     }
+
 
     /*******************************************************************/
     // Envio de correo por Sending Blue
