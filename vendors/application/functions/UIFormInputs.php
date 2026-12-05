@@ -3911,6 +3911,48 @@ class UIFormInputs {
 
 	/******************************************************************************/
 	/**
+	 * Igual que formUploadIMG, pero ademas de seleccionar un archivo permite tomar la foto con la
+	 * camara web (si el navegador la soporta, requiere HTTPS o localhost). La imagen pasa por el
+	 * mismo recorte (Croppie) y se envia igual que la subida normal.
+	 *
+	 * @param array $Options Arreglo asociativo con las opciones del widget: 'Name' => Nombre del
+	 *                      input; 'URL' => URL a redireccionar; 'ExtraData' => Datos extras aparte
+	 *                      de la imagen.
+	 *
+	 * @return void Imprime el HTML del widget.
+	 *
+	 * @example
+	 * ```php
+	 * $Form = new UIFormInputs();
+	 * $Form->formUploadIMGCamera([
+	 *     'Name'      => 'Nombre',
+	 *     'URL'       => 'URL',
+	 *     'ExtraData' => 'ExtraData',
+	 * ]);
+	 * ```
+	 */
+	public function formUploadIMGCamera($Options){
+
+		/**********************  Definiciones   **********************/
+		$name      = $Options['Name'];
+		$URL       = $Options['URL'];
+		$ExtraData = $Options['ExtraData'];
+
+		/********************** Si todo esta ok **********************/
+		//Se agregan datos
+		$this->TemplateRender->templatePath('../app/templates/Forms/formUploadImage_2.php');
+		$this->TemplateRender->assign('name',      $name);
+		$this->TemplateRender->assign('URL',       $URL);
+		$this->TemplateRender->assign('ExtraData', $ExtraData);
+
+		/************************************/
+		//Imprimir dato
+		echo $this->TemplateRender->render();
+
+	}
+
+	/******************************************************************************/
+	/**
 	 * Permite crear un input check que desactiva el boton submit a menos que sea marcado, tambien
 	 * agrega un enlace que permite que sea leido.
 	 *
