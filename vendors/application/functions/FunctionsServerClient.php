@@ -389,6 +389,11 @@ class FunctionsServerClient {
             'Webshrinker',
         ];
 
+        // F3 Audit (bot|crawl|slurp|spider) como primera comprobacion
+        if (\Audit::instance()->isbot($userAgent)) {
+            return true;
+        }
+
         // Convertimos a minúsculas para comparaci贸n insensible a mayúscuslas
         $userAgentLower = strtolower($userAgent);
 
@@ -421,6 +426,11 @@ class FunctionsServerClient {
 
         // Obtiene el User Agent del servidor
         $userAgent = strtolower($_SERVER['HTTP_USER_AGENT'] ?? '');
+
+        // F3 Audit como primera comprobacion (la lista propia sigue como complemento, p.ej. iPad/tablet)
+        if ($userAgent !== '' && \Audit::instance()->ismobile($userAgent)) {
+            return true;
+        }
 
         /********************** Si todo esta ok **********************/
         // Lista de palabras clave para identificar plataformas móviles
