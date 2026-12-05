@@ -40,11 +40,43 @@ class usuariosListadoPermisos extends ControllerBase {
             Response::error('Error en el Request Method', 405);
         }
 
+        /************************************/
+        // Se valida el ID de usuario (entero positivo)
+        if (!isset($_POST['idUsuario']) || !is_scalar($_POST['idUsuario']) || !ctype_digit((string)$_POST['idUsuario']) || (int)$_POST['idUsuario'] < 1) {
+            Response::error('ID de usuario inválido', 400);
+        }
+        $_POST['idUsuario'] = (int)$_POST['idUsuario'];
+
+        /************************************/
+        // Se verifica que el usuario exista y no sea el superadministrador (tipo 1)
+        $query = [
+            'data'    => 'idUsuario',
+            'table'   => 'usuarios_listado',
+            'join'    => '',
+            'where'   => 'idUsuario = ? AND idTipoUsuario != ?',
+            'params'  => [$_POST['idUsuario'], 1],
+            'group'   => '',
+            'having'  => '',
+            'order'   => ''
+        ];
+        // Preparo los datos
+        $xParams    = ['query' => $query];
+        // Ejecuto la query
+        $arrUsuario = $this->Base_GetByID($xParams);
+        // Se verifica
+        if ($arrUsuario['status'] === false) {
+            Response::error('Error al operar con la Base de Datos', 500, $arrUsuario['error'] ?? '');
+        }
+        if (empty($arrUsuario['data'])) {
+            Response::error('Usuario inválido', 400);
+        }
+
         /*******************************************************************/
         //Se traen los permisos
         $query = [
             'data'    => '
                 idPermisos,
+                idLevelLimit,
                 idPermisos AS ID,
                 (SELECT idLevelLimit FROM usuarios_listado_permisos WHERE idPermisos = ID AND idUsuario = ? LIMIT 1) AS level',
             'table'   => 'core_permisos_listado',
@@ -73,7 +105,7 @@ class usuariosListadoPermisos extends ControllerBase {
             // Recorro los permisos
             foreach ($arrPermisos['data'] as $permisos){
                 // Se verifica si esta marcado
-                switch ($_POST['switch_'.$permisos['idPermisos']]) {
+                switch ($_POST['switch_'.$permisos['idPermisos']] ?? 0) {
                     /*******************************************************************/
                     // Inactivo
                     case 1:
@@ -135,6 +167,15 @@ class usuariosListadoPermisos extends ControllerBase {
                     /*******************************************************************/
                     // Activo
                     case 2:
+                        // Se valida el nivel recibido: catálogo 1..4 y sin superar el máximo del permiso
+                        $levelPost = 0;
+                        if (!isset($_POST['level_'.$permisos['idPermisos']]) || !is_scalar($_POST['level_'.$permisos['idPermisos']]) || !in_array((int)$_POST['level_'.$permisos['idPermisos']], [1, 2, 3, 4], true) || (string)(int)$_POST['level_'.$permisos['idPermisos']] !== (string)$_POST['level_'.$permisos['idPermisos']] || (int)$_POST['level_'.$permisos['idPermisos']] > (int)$permisos['idLevelLimit']) {
+                            // Se revierte la transaccion activa (no-op si no hay transaccion)
+                            $this->Base_transactionRollback();
+                            // Se reporta el error
+                            Response::error('Nivel de permiso inválido', 400);
+                        }
+                        $levelPost = (int)$_POST['level_'.$permisos['idPermisos']];
                         // Verifico si existe
                         switch ($permisos['level']) {
                             /*******************************************************************/
@@ -145,7 +186,7 @@ class usuariosListadoPermisos extends ControllerBase {
                                 $rowsPermisosNuevos[]    = [
                                     'idUsuario'     => $_POST['idUsuario'],
                                     'idPermisos'    => $permisos['idPermisos'],
-                                    'idLevelLimit'  => $_POST['level_'.$permisos['idPermisos']],
+                                    'idLevelLimit'  => $levelPost,
                                     'fechaCreacion' => $this->ServerServer->fechaActual(),
                                 ];
                                 break;
@@ -157,7 +198,7 @@ class usuariosListadoPermisos extends ControllerBase {
                                 $Post = [
                                     'idUsuario'     => $_POST['idUsuario'],
                                     'idPermisos'    => $permisos['idPermisos'],
-                                    'idLevelLimit'  => $_POST['level_'.$permisos['idPermisos']],
+                                    'idLevelLimit'  => $levelPost,
                                     'fechaCreacion' => $this->ServerServer->fechaActual(),
                                 ];
                                 /************************************/

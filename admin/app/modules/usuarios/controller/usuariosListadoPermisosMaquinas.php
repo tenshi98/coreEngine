@@ -40,6 +40,37 @@ class usuariosListadoPermisosMaquinas extends ControllerBase {
             Response::error('Error en el Request Method', 405);
         }
 
+        /************************************/
+        // Se valida el ID de usuario (entero positivo)
+        if (!isset($_POST['idUsuario']) || !is_scalar($_POST['idUsuario']) || !ctype_digit((string)$_POST['idUsuario']) || (int)$_POST['idUsuario'] < 1) {
+            Response::error('ID de usuario inválido', 400);
+        }
+        $_POST['idUsuario'] = (int)$_POST['idUsuario'];
+
+        /************************************/
+        // Se verifica que el usuario exista y no sea el superadministrador (tipo 1)
+        $query = [
+            'data'    => 'idUsuario',
+            'table'   => 'usuarios_listado',
+            'join'    => '',
+            'where'   => 'idUsuario = ? AND idTipoUsuario != ?',
+            'params'  => [$_POST['idUsuario'], 1],
+            'group'   => '',
+            'having'  => '',
+            'order'   => ''
+        ];
+        // Preparo los datos
+        $xParams    = ['query' => $query];
+        // Ejecuto la query
+        $arrUsuario = $this->Base_GetByID($xParams);
+        // Se verifica
+        if ($arrUsuario['status'] === false) {
+            Response::error('Error al operar con la Base de Datos', 500, $arrUsuario['error'] ?? '');
+        }
+        if (empty($arrUsuario['data'])) {
+            Response::error('Usuario inválido', 400);
+        }
+
         /*******************************************************************/
         //Se traen los permisos
         $query = [
@@ -73,7 +104,7 @@ class usuariosListadoPermisosMaquinas extends ControllerBase {
             // Recorro los permisos
             foreach ($arrPermisos['data'] as $permisos){
                 // Se verifica si esta marcado
-                switch ($_POST['switch_'.$permisos['idMaquina']]) {
+                switch ($_POST['switch_'.$permisos['idMaquina']] ?? 0) {
                     /*******************************************************************/
                     // Inactivo
                     case 1:
