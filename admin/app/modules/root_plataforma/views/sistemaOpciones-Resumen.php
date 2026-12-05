@@ -17,6 +17,7 @@
                 <li class="nav-item flex-fill"><button class="nav-link w-100" data-bs-toggle="tab" data-bs-target="#resumen-edit_4"><i class="bi bi-puzzle"></i> Editar APIS</button></li>
                 <li class="nav-item flex-fill"><button class="nav-link w-100" data-bs-toggle="tab" data-bs-target="#resumen-edit_5"><i class="bi bi-pencil-square"></i> Editar Configuracion</button></li>
                 <li class="nav-item flex-fill"><button class="nav-link w-100" data-bs-toggle="tab" data-bs-target="#resumen-edit_6"><i class="bi bi-image"></i> Cambiar Imagen</button></li>
+                <li class="nav-item flex-fill"><button class="nav-link w-100" data-bs-toggle="tab" data-bs-target="#resumen-edit_7"><i class="bi bi-shield-lock"></i> Seguridad y sesión</button></li>
             </ul>
             <div class="tab-content pt-2">
 
@@ -257,6 +258,45 @@
                                 </div>
                             </div>
 
+                            <div class="col-xs-12 col-sm-12 col-md-12 col-lg-12 col-xl-12 col-xxl-12">
+                                <div class="card">
+                                    <div class="card-header">Correos del Sistema por Caso de Uso</div>
+                                    <div class="card-body">
+                                        <div class="row">
+                                            <?php
+                                            // Motores: 0 = el motor global (Config_motorEmail); 1..3 los de MailTransportFactory
+                                            $arrMotorCaso = [['ID' => 0, 'Nombre' => 'Usar el motor global']];
+                                            foreach (MailTransportFactory::MOTORES as $idMotor => $nombreMotor) {
+                                                $arrMotorCaso[] = ['ID' => $idMotor, 'Nombre' => $nombreMotor];
+                                            }
+                                            // Una columna por caso de uso configurable (catalogo de plantillas)
+                                            foreach (InternalFunctionsPlantillasCorreo::casosConfigurables() as $claveCaso => $tituloCaso) {
+                                                ?>
+                                                <div class="col-xs-12 col-sm-12 col-md-6 col-lg-4 col-xl-4 col-xxl-4">
+                                                    <p><strong><?php echo htmlspecialchars($tituloCaso, ENT_QUOTES, 'UTF-8'); ?></strong></p>
+                                                    <?php
+                                                    /********************************/
+                                                    $Title = 'Enviar correo';
+                                                    $Info  = 'Si se desactiva, este caso de uso no envía correo';
+                                                    $data['Fnc_FormInputs']->formSwitch(['FormCol' => 12,'Placeholder' => $Title, 'DataInfo' => $Info, 'Name' => 'Correo_'.$claveCaso.'_Activo', 'Value' => ($data['rowData']['Correo_'.$claveCaso.'_Activo'] ?? 2), 'Required' => 1,'Color' => 3]);
+                                                    /********************************/
+                                                    $Title = 'Motor de envío';
+                                                    $Info  = 'Motor con el que se envía este caso; "Usar el motor global" toma el de Configuracion Motor Email';
+                                                    $data['Fnc_FormInputs']->formSelect([ 'FormAling' => 2,'FormCol' => 12,'Placeholder' => $Title, 'DataInfo' => $Info, 'Name' => 'Correo_'.$claveCaso.'_Motor', 'Id' => 'Correo_'.$claveCaso.'_Motor', 'Value' => ($data['rowData']['Correo_'.$claveCaso.'_Motor'] ?? 0), 'Required' => 1,'arrData' => $arrMotorCaso]);
+                                                    /********************************/
+                                                    $Title = 'Con copia (CC)';
+                                                    $Info  = 'Correos en copia separados por coma (opcional)';
+                                                    $data['Fnc_FormInputs']->formInput(['FormType' => 1,'FormAling' => 2,'FormCol' => 12,'Placeholder' => $Title, 'DataInfo' => $Info, 'Name' => 'Correo_'.$claveCaso.'_CC', 'Id' => 'Correo_'.$claveCaso.'_CC', 'Value' => ($data['rowData']['Correo_'.$claveCaso.'_CC'] ?? ''), 'Required' => 1]);
+                                                    ?>
+                                                </div>
+                                                <?php
+                                            }
+                                            ?>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
                             <?php if(isset($data['MainViewData']['Count_GestionProyectos'])&&$data['MainViewData']['Count_GestionProyectos']!=0){ ?>
                                 <div class="col-xs-12 col-sm-6 col-md-6 col-lg-4 col-xl-4 col-xxl-4">
                                     <div class="card">
@@ -473,6 +513,132 @@
                     <?php } ?>
                 </div>
 
+                <div class="tab-pane fade" id="resumen-edit_7">
+
+                    <form id="FormEditData_7" name="FormEditData_7" autocomplete="off" method="POST" action="" role="form" novalidate enctype="multipart/form-data" aria-label="Formulario de ejecucion">
+
+                        <div class="row">
+
+                            <div class="col-xs-12 col-sm-6 col-md-6 col-lg-4 col-xl-4 col-xxl-4">
+                                <div class="card">
+                                    <div class="card-header">Sesión</div>
+                                    <div class="card-body">
+                                        <?php
+                                        /********************************/
+                                        $Title = 'Inactividad máxima (segundos)';
+                                        $Info  = 'Segundos sin actividad tras los cuales se cierra la sesión. Hoy 86400 (24 h); rango 60-86400';
+                                        $data['Fnc_FormInputs']->formNumberSpinner(['FormCol' => 12,'Placeholder' => $Title, 'DataInfo' => $Info, 'Name' => 'Seguridad_SesionInactividadSeg', 'Value' => ($data['rowData']['Seguridad_SesionInactividadSeg'] ?? 86400), 'Required' => 1,'Min' => 60,'Max' => 86400,'Step' => 1,'Ndecimal' => 0]);
+                                        /********************************/
+                                        $Title = 'Duración máxima de la sesión (segundos)';
+                                        $Info  = 'Vida de la sesión y de su cookie; solo rige para sesiones nuevas. Hoy 86400 (24 h); rango 300-604800; no puede ser menor que la inactividad';
+                                        $data['Fnc_FormInputs']->formNumberSpinner(['FormCol' => 12,'Placeholder' => $Title, 'DataInfo' => $Info, 'Name' => 'Seguridad_SesionDuracionSeg', 'Value' => ($data['rowData']['Seguridad_SesionDuracionSeg'] ?? 86400), 'Required' => 1,'Min' => 300,'Max' => 604800,'Step' => 1,'Ndecimal' => 0]);
+                                        ?>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-xs-12 col-sm-6 col-md-6 col-lg-4 col-xl-4 col-xxl-4">
+                                <div class="card">
+                                    <div class="card-header">Bloqueo de acceso</div>
+                                    <div class="card-body">
+                                        <?php
+                                        /********************************/
+                                        $Title = 'Intentos fallidos permitidos';
+                                        $Info  = 'Se bloquea el acceso con más de N intentos fallidos. Hoy 5; rango 1-50';
+                                        $data['Fnc_FormInputs']->formNumberSpinner(['FormCol' => 12,'Placeholder' => $Title, 'DataInfo' => $Info, 'Name' => 'Seguridad_BloqueoIntentos', 'Value' => ($data['rowData']['Seguridad_BloqueoIntentos'] ?? 5), 'Required' => 1,'Min' => 1,'Max' => 50,'Step' => 1,'Ndecimal' => 0]);
+                                        /********************************/
+                                        $Title = 'Duración base del bloqueo (segundos)';
+                                        $Info  = 'Se duplica por cada bloque de intentos adicional. Hoy 7200 (2 h); rango 10-86400';
+                                        $data['Fnc_FormInputs']->formNumberSpinner(['FormCol' => 12,'Placeholder' => $Title, 'DataInfo' => $Info, 'Name' => 'Seguridad_BloqueoBaseSeg', 'Value' => ($data['rowData']['Seguridad_BloqueoBaseSeg'] ?? 7200), 'Required' => 1,'Min' => 10,'Max' => 86400,'Step' => 1,'Ndecimal' => 0]);
+                                        /********************************/
+                                        $Title = 'Bloqueo máximo y ventana de conteo (segundos)';
+                                        $Info  = 'Tope del bloqueo y ventana en la que se cuentan los fallos. Hoy 7200 (2 h); rango 10-604800; no puede ser menor que la duración base';
+                                        $data['Fnc_FormInputs']->formNumberSpinner(['FormCol' => 12,'Placeholder' => $Title, 'DataInfo' => $Info, 'Name' => 'Seguridad_BloqueoMaxSeg', 'Value' => ($data['rowData']['Seguridad_BloqueoMaxSeg'] ?? 7200), 'Required' => 1,'Min' => 10,'Max' => 604800,'Step' => 1,'Ndecimal' => 0]);
+                                        ?>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-xs-12 col-sm-6 col-md-6 col-lg-4 col-xl-4 col-xxl-4">
+                                <div class="card">
+                                    <div class="card-header">Contraseña</div>
+                                    <div class="card-body">
+                                        <?php
+                                        /********************************/
+                                        $Title = 'Largo mínimo de contraseña';
+                                        $Info  = 'Hoy 3; se recomienda 10 o más. Aplica al restablecer contraseña. Rango 3-72';
+                                        $data['Fnc_FormInputs']->formNumberSpinner(['FormCol' => 12,'Placeholder' => $Title, 'DataInfo' => $Info, 'Name' => 'Seguridad_PasswordLargoMin', 'Value' => ($data['rowData']['Seguridad_PasswordLargoMin'] ?? 3), 'Required' => 1,'Min' => 3,'Max' => 72,'Step' => 1,'Ndecimal' => 0]);
+                                        ?>
+                                        <div id="Seguridad_PasswordLargoMin_Warn" class="alert alert-warning py-2 mt-2" role="alert" style="display:none;"><i class="bi bi-exclamation-triangle"></i> Un largo menor que 8 es inseguro; se recomienda 10 o más (se permite guardar).</div>
+                                        <?php
+                                        ?>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-xs-12 col-sm-6 col-md-6 col-lg-4 col-xl-4 col-xxl-4">
+                                <div class="card">
+                                    <div class="card-header">Retención</div>
+                                    <div class="card-body">
+                                        <?php
+                                        /********************************/
+                                        $Title = 'Retención de auditoría (días)';
+                                        $Info  = '0 = no purgar; si no, 30 a 3650 días. Hoy 0';
+                                        $data['Fnc_FormInputs']->formInput(['FormType' => 4, 'FormAling' => 2, 'FormCol' => 12,'Placeholder' => $Title, 'DataInfo' => $Info, 'Name' => 'Seguridad_RetencionAuditoriaDias', 'Value' => (string) ($data['rowData']['Seguridad_RetencionAuditoriaDias'] ?? 0), 'Required' => 1]);
+                                        /********************************/
+                                        $Title = 'Retención de correos enviados (días)';
+                                        $Info  = '0 = no purgar; si no, 1 a 3650 días. Hoy 0';
+                                        $data['Fnc_FormInputs']->formInput(['FormType' => 4, 'FormAling' => 2, 'FormCol' => 12,'Placeholder' => $Title, 'DataInfo' => $Info, 'Name' => 'Seguridad_RetencionCorreosDias', 'Value' => (string) ($data['rowData']['Seguridad_RetencionCorreosDias'] ?? 0), 'Required' => 1]);
+                                        /********************************/
+                                        $Title = 'Retención de intentos de login (días)';
+                                        $Info  = '0 = no purgar; si no, 1 a 3650 días. Hoy 0';
+                                        $data['Fnc_FormInputs']->formInput(['FormType' => 4, 'FormAling' => 2, 'FormCol' => 12,'Placeholder' => $Title, 'DataInfo' => $Info, 'Name' => 'Seguridad_RetencionRateLimitDias', 'Value' => (string) ($data['rowData']['Seguridad_RetencionRateLimitDias'] ?? 0), 'Required' => 1]);
+                                        ?>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-xs-12 col-sm-6 col-md-6 col-lg-4 col-xl-4 col-xxl-4">
+                                <div class="card">
+                                    <div class="card-header">Límites del asistente</div>
+                                    <div class="card-body">
+                                        <?php
+                                        /********************************/
+                                        $Title = 'Tope diario global de gasto de IA (USD)';
+                                        $Info  = '0 = sin tope global; rango 0-100000. Suma todas las automatizaciones (UTC)';
+                                        $data['Fnc_FormInputs']->formInput(['FormType' => 4, 'FormAling' => 2, 'FormCol' => 12,'Placeholder' => $Title, 'DataInfo' => $Info, 'Name' => 'AsistenteCorreos_TopeIAGlobalUsd', 'Value' => (string) ($data['rowData']['AsistenteCorreos_TopeIAGlobalUsd'] ?? 0), 'Required' => 1]);
+                                        /********************************/
+                                        $Title = 'Tamaño máximo de adjuntos (MB)';
+                                        $Info  = 'Tamaño máximo de la carpeta de adjuntos del asistente. Hoy 2048; rango 100-102400';
+                                        $data['Fnc_FormInputs']->formNumberSpinner(['FormCol' => 12,'Placeholder' => $Title, 'DataInfo' => $Info, 'Name' => 'AsistenteCorreos_AdjuntosMaxMB', 'Value' => ($data['rowData']['AsistenteCorreos_AdjuntosMaxMB'] ?? 2048), 'Required' => 1,'Min' => 100,'Max' => 102400,'Step' => 1,'Ndecimal' => 0]);
+                                        /********************************/
+                                        $Title = 'Fallos seguidos que disparan la alerta';
+                                        $Info  = 'Corridas seguidas con error de un proceso antes de alertar. Hoy 3; rango 1-20';
+                                        $data['Fnc_FormInputs']->formNumberSpinner(['FormCol' => 12,'Placeholder' => $Title, 'DataInfo' => $Info, 'Name' => 'AsistenteCorreos_FallosJobAlerta', 'Value' => ($data['rowData']['AsistenteCorreos_FallosJobAlerta'] ?? 3), 'Required' => 1,'Min' => 1,'Max' => 20,'Step' => 1,'Ndecimal' => 0]);
+                                        ?>
+                                    </div>
+                                </div>
+                            </div>
+
+                        </div>
+
+                        <div class="justify-content-center pt-4">
+
+                            <div class="col-xs-12 col-sm-12 col-md-12 col-lg-12 col-xl-12 col-xxl-12">
+                                <?php
+                                //datos ocultos
+                                $data['Fnc_FormInputs']->formInputHidden(['Name' => 'idSistema',      'Value' => $data['rowData']['idSistema'],      'Required' => 2]);
+                                $data['Fnc_FormInputs']->formInputHidden(['Name' => 'Sistema_Nombre', 'Value' => $data['rowData']['Sistema_Nombre'], 'Required' => 2]);
+                                ?>
+                                <div class="d-grid gap-2 d-md-flex justify-content-md-center">
+                                    <button type="submit" class="btn btn-success"><i class="bx bx-save"></i> Guardar Cambios</button>
+                                </div>
+                            </div>
+                        </div>
+                    </form>
+
+                </div>
+
             </div>
 
         </div>
@@ -632,6 +798,48 @@
             SendDataForms(Metodo, Direccion, Informacion, Options);
         }
     });
+    /************************************/
+    $("#FormEditData_7").submit(function(e) {
+        //Se validan los datos de los formularios
+        var validatorResult = validator.checkAll(this);
+        //verifico el resultado
+        if(validatorResult.valid===false){
+            return !!validatorResult.valid;
+        }else{
+            // Si ya se está ejecutando, salimos
+            if (ejecutandoForm.valor) return;
+            //Cambio los valores
+            ejecutandoForm.valor = true;
+            //Ejecucion normal
+            e.preventDefault();
+            //Cargo el loader
+            $('#PDloader').show();
+            //Ejecuto
+            let Metodo      = 'POST';
+            let Direccion   = '<?php echo $BASE.'/Core/plataforma/configuracion/update'; ?>';
+            let Informacion = $("#FormEditData_7").serialize();
+            const Options     = {
+                Destino:'<?php echo $BASE.'/Core/plataforma/configuracion/resumen'; ?>',
+                closeObject:'#PDloader',
+                changeValForm: ejecutandoForm,
+            };
+            //Se envian los datos al formulario
+            SendDataForms(Metodo, Direccion, Informacion, Options);
+        }
+    });
+    /************************************/
+    // Advertencia (no bloquea) cuando el largo minimo de contraseña es menor que 8
+    (function(){
+        const campo = $('#Seguridad_PasswordLargoMin');
+        const aviso = $('#Seguridad_PasswordLargoMin_Warn');
+        function revisar(){
+            const v = parseInt(campo.val(), 10);
+            aviso.toggle(!isNaN(v) && v < 8);
+        }
+        campo.on('input change keyup', revisar);
+        campo.closest('.input-group, .mb-3').on('click', 'button', function(){ setTimeout(revisar, 0); });
+        revisar();
+    })();
     /************************************/
     $("#FormEditFile").submit(function(e) {
         //Se validan los datos de los formularios

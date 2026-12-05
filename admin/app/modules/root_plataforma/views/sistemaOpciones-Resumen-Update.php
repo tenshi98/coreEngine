@@ -216,6 +216,61 @@
             echo $data['Fnc_WidgetsViews']->table_v6($arrData_AIA, $OptionsTable);
         echo '</div>';
 
+        /**********************************************************/
+        // Seguridad y sesion (los 9 valores vigentes; sin guardar = default) y limites del asistente
+        $segVal = function ($clave) use ($data) {
+            return (int) ($data['rowData'][$clave] ?? SecurityPolicyService::DEFAULTS[$clave]['default'] ?? 0);
+        };
+        $segDias = function ($clave) use ($segVal) {
+            $v = $segVal($clave);
+            return $v === 0 ? 'No purgar' : $v.' días';
+        };
+        $arrData_SEG = [
+            ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-hourglass-split', 'Icon_color' => 10,'Title' => 'Inactividad máxima de sesión',     'Text' => $segVal('Seguridad_SesionInactividadSeg').' s'],
+            ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-clock-history',   'Icon_color' => 10,'Title' => 'Duración máxima de sesión',        'Text' => $segVal('Seguridad_SesionDuracionSeg').' s'],
+            ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-shield-lock',     'Icon_color' => 10,'Title' => 'Intentos fallidos permitidos',     'Text' => $segVal('Seguridad_BloqueoIntentos')],
+            ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-lock',            'Icon_color' => 10,'Title' => 'Duración base del bloqueo',        'Text' => $segVal('Seguridad_BloqueoBaseSeg').' s'],
+            ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-lock-fill',       'Icon_color' => 10,'Title' => 'Bloqueo máximo y ventana',         'Text' => $segVal('Seguridad_BloqueoMaxSeg').' s'],
+            ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-key',             'Icon_color' => 10,'Title' => 'Largo mínimo de contraseña',       'Text' => $segVal('Seguridad_PasswordLargoMin')],
+            ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-journal-text',    'Icon_color' => 10,'Title' => 'Retención de auditoría',           'Text' => $segDias('Seguridad_RetencionAuditoriaDias')],
+            ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-envelope',        'Icon_color' => 10,'Title' => 'Retención de correos enviados',    'Text' => $segDias('Seguridad_RetencionCorreosDias')],
+            ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-door-closed',     'Icon_color' => 10,'Title' => 'Retención de intentos de login',   'Text' => $segDias('Seguridad_RetencionRateLimitDias')],
+        ];
+        $topeIA = (int) ($data['rowData']['AsistenteCorreos_TopeIAGlobalUsd'] ?? 0);
+        $arrData_LIM = [
+            ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-currency-dollar', 'Icon_color' => 10,'Title' => 'Tope diario global de IA',        'Text' => $topeIA === 0 ? 'Sin tope' : $topeIA.' USD'],
+            ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-paperclip',       'Icon_color' => 10,'Title' => 'Tamaño máximo de adjuntos',       'Text' => (int) ($data['rowData']['AsistenteCorreos_AdjuntosMaxMB'] ?? 2048).' MB'],
+            ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-bell',            'Icon_color' => 10,'Title' => 'Fallos seguidos que alertan',     'Text' => (int) ($data['rowData']['AsistenteCorreos_FallosJobAlerta'] ?? 3)],
+        ];
+
+        echo $data['Fnc_WidgetsViews']->tittle_v2('Seguridad y sesión', 23);
+        echo '<div class="row">';
+            $OptionsTable['Cols'] = 3;
+            echo $data['Fnc_WidgetsViews']->table_v6($arrData_SEG, $OptionsTable);
+        echo '</div>';
+
+        /**********************************************************/
+        // Correos del sistema por caso de uso: enviar / motor / copia
+        $arrData_MAIL = [];
+        foreach (InternalFunctionsPlantillasCorreo::casosConfigurables() as $claveCaso => $tituloCaso) {
+            $motorCaso = (int) ($data['rowData']['Correo_'.$claveCaso.'_Motor'] ?? 0);
+            $activoTxt = ((int) ($data['rowData']['Correo_'.$claveCaso.'_Activo'] ?? 2)) === 2 ? 'Envía' : 'No envía';
+            $motorTxt  = $motorCaso === 0 ? 'Motor global' : (MailTransportFactory::MOTORES[$motorCaso] ?? 'Motor desconocido');
+            $ccTxt     = trim((string) ($data['rowData']['Correo_'.$claveCaso.'_CC'] ?? ''));
+            $arrData_MAIL[] = ['Theme_color' => $Theme_color, 'Icon' => 'bi bi-envelope', 'Icon_color' => 10,'Title' => $tituloCaso, 'Text' => $activoTxt.' · '.$motorTxt.($ccTxt !== '' ? ' · CC: '.$ccTxt : '')];
+        }
+        echo $data['Fnc_WidgetsViews']->tittle_v2('Correos del sistema por caso de uso', 23);
+        echo '<div class="row">';
+            $OptionsTable['Cols'] = 3;
+            echo $data['Fnc_WidgetsViews']->table_v6($arrData_MAIL, $OptionsTable);
+        echo '</div>';
+
+        echo $data['Fnc_WidgetsViews']->tittle_v2('Límites del asistente', 23);
+        echo '<div class="row">';
+            $OptionsTable['Cols'] = 3;
+            echo $data['Fnc_WidgetsViews']->table_v6($arrData_LIM, $OptionsTable);
+        echo '</div>';
+
         echo $data['Fnc_WidgetsViews']->tittle_v2('Redes Sociales', 23);
         echo '<div class="row">';
             $OptionsTable['Cols'] = 3;

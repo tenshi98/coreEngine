@@ -5,6 +5,17 @@
 class sistemaOpciones extends ControllerBase {
 
     /*******************************************************************/
+    // Constantes: Seguridad y sesion (rangos en SecurityPolicyService::DEFAULTS) y limites del asistente
+    // LIMITES_ASISTENTE: clave => [min, max, admite 0 como "sin tope"]
+    /*******************************************************************/
+    const CLAVES_SEGURIDAD = 'Seguridad_SesionInactividadSeg,Seguridad_SesionDuracionSeg,Seguridad_BloqueoIntentos,Seguridad_BloqueoBaseSeg,Seguridad_BloqueoMaxSeg,Seguridad_PasswordLargoMin,Seguridad_RetencionAuditoriaDias,Seguridad_RetencionCorreosDias,Seguridad_RetencionRateLimitDias,AsistenteCorreos_TopeIAGlobalUsd,AsistenteCorreos_AdjuntosMaxMB,AsistenteCorreos_FallosJobAlerta';
+    const LIMITES_ASISTENTE = [
+        'AsistenteCorreos_TopeIAGlobalUsd' => [0, 100000, true],
+        'AsistenteCorreos_AdjuntosMaxMB'   => [100, 102400],
+        'AsistenteCorreos_FallosJobAlerta' => [1, 20],
+    ];
+
+    /*******************************************************************/
     // Variables
     /*******************************************************************/
     private $controllerName;
@@ -542,6 +553,20 @@ class sistemaOpciones extends ControllerBase {
             $this->Base_transactionRollback();
             Response::error('Datos inválidos', 400, [['message' => $errAsistente]]);
         }
+        // Seguridad y sesion + limites del asistente: enteros en rango, pisos de retencion y coherencias (RF-020)
+        $errSeguridad = $this->checkSeguridad($_POST, $rowOpciones['data']['Config_Opciones'] ?? null);
+        if ($errSeguridad !== []) {
+            // Se revierte la transaccion activa (no-op si no hay transaccion)
+            $this->Base_transactionRollback();
+            Response::error('Datos inválidos', 400, $errSeguridad);
+        }
+        // Correos del sistema por caso de uso: activo (1/2), motor (0..3) y copias validas
+        $errCorreo = $this->checkCorreo($_POST);
+        if ($errCorreo !== []) {
+            // Se revierte la transaccion activa (no-op si no hay transaccion)
+            $this->Base_transactionRollback();
+            Response::error('Datos inválidos', 400, $errCorreo);
+        }
         $_POST['Config_Opciones'] = SystemConfigService::pack($_POST, $rowOpciones['data']['Config_Opciones'] ?? null);
 
         /************************************/
@@ -598,6 +623,13 @@ class sistemaOpciones extends ControllerBase {
             $this->Base_transactionRollback();
             // Se reporta el error
             Response::error('Error al operar con la Base de Datos', 500, $ResponseCommit['error'] ?? '');
+        }
+
+        /************************************/
+        // Se publica la politica de seguridad (archivo cache): un fallo no revierte el guardado
+        $opcionesGuardadas = json_decode((string) ($_POST['Config_Opciones'] ?? ''), true);
+        if (!SecurityPolicyService::publish(is_array($opcionesGuardadas) ? $opcionesGuardadas : [])) {
+            AuditLogger::log('SEGURIDAD_POLITICA', 'No se pudo publicar securityPolicy.json tras guardar la configuración de la plataforma');
         }
 
         /************************************/
@@ -684,6 +716,100 @@ class sistemaOpciones extends ControllerBase {
     /*                             Métodos privados                               */
     /******************************************************************************/
     /*******************************************************************/
+    // Valida los campos de Seguridad y sesion (RF-020) y los limites del asistente (RF-026..028):
+    // enteros dentro del rango de SecurityPolicyService::DEFAULTS / LIMITES_ASISTENTE; las retenciones
+    // admiten 0 (no purgar) o un valor >= piso (un valor menor al piso se rechaza, no se redondea);
+    // coherencias BloqueoMaxSeg >= BloqueoBaseSeg y SesionDuracionSeg >= SesionInactividadSeg.
+    // Un campo vacio o ausente = sin cambio (como SystemConfigService::pack). Para las coherencias
+    // el valor no enviado se toma del guardado y, si no existe, del default.
+    // Devuelve la lista de errores ([['message' => ...]]), vacia si todo esta bien.
+    /*******************************************************************/
+    private function checkSeguridad(array $post, $currentJson): array {
+        $errores = [];
+        $rangos  = [];
+        foreach (SecurityPolicyService::DEFAULTS as $clave => $r) {
+            $rangos[$clave] = [$r['min'], $r['max'], !empty($r['cero'])];
+        }
+        foreach (self::LIMITES_ASISTENTE as $clave => $r) {
+            $rangos[$clave] = [$r[0], $r[1], !empty($r[2])];
+        }
+        $validos = [];
+        foreach ($rangos as $clave => [$min, $max, $cero]) {
+            if (!isset($post[$clave]) || !is_scalar($post[$clave]) || trim((string) $post[$clave]) === '') {
+                continue;
+            }
+            $v = trim((string) $post[$clave]);
+            if (!preg_match('/^\d+$/', $v)) {
+                $errores[] = ['message' => $clave.' debe ser un número entero'];
+                continue;
+            }
+            $v = (int) $v;
+            if ($cero && $v === 0) {
+                $validos[$clave] = 0;
+            } elseif ($v < $min || $v > $max) {
+                $errores[] = ['message' => $clave.' debe estar entre '.$min.' y '.$max.($cero ? ' (o 0 para no purgar)' : '')];
+            } else {
+                $validos[$clave] = $v;
+            }
+        }
+        if ($errores !== []) {
+            return $errores;
+        }
+        // Coherencias (valor enviado, o el guardado, o el default)
+        $actual = SystemConfigService::decode($currentJson);
+        $valor  = function (string $clave) use ($validos, $actual): int {
+            if (isset($validos[$clave])) {
+                return $validos[$clave];
+            }
+            return isset($actual[$clave]) && is_numeric($actual[$clave]) ? (int) $actual[$clave] : SecurityPolicyService::DEFAULTS[$clave]['default'];
+        };
+        if ($valor('Seguridad_BloqueoMaxSeg') < $valor('Seguridad_BloqueoBaseSeg')) {
+            $errores[] = ['message' => 'Seguridad_BloqueoMaxSeg debe ser mayor o igual que Seguridad_BloqueoBaseSeg'];
+        }
+        if ($valor('Seguridad_SesionDuracionSeg') < $valor('Seguridad_SesionInactividadSeg')) {
+            $errores[] = ['message' => 'Seguridad_SesionDuracionSeg debe ser mayor o igual que Seguridad_SesionInactividadSeg'];
+        }
+        return $errores;
+    }
+
+    /*******************************************************************/
+    // Correos del sistema por caso de uso (claves Correo_<caso>_Activo|Motor|CC de los casos configurables):
+    // Activo 1 o 2, Motor 0 (global) o un motor de MailTransportFactory y CC con correos validos (coma o punto y coma, <= 255).
+    // Un campo ausente o vacio = sin cambio (como SystemConfigService::pack). Devuelve [['message' => ...]], vacia si todo esta bien.
+    /*******************************************************************/
+    private function checkCorreo(array $post): array {
+        $errores = [];
+        foreach (InternalFunctionsPlantillasCorreo::casosConfigurables() as $caso => $titulo) {
+            $activo = 'Correo_'.$caso.'_Activo';
+            if (isset($post[$activo]) && is_scalar($post[$activo]) && trim((string) $post[$activo]) !== '' && !in_array((string) $post[$activo], ['1', '2'], true)) {
+                $errores[] = ['message' => $titulo.': el valor de «Enviar correo» no es válido'];
+            }
+            $motor = 'Correo_'.$caso.'_Motor';
+            if (isset($post[$motor]) && is_scalar($post[$motor]) && trim((string) $post[$motor]) !== ''
+                && !((string) $post[$motor] === '0' || MailTransportFactory::esMotor($post[$motor]) && ctype_digit((string) $post[$motor]))) {
+                $errores[] = ['message' => $titulo.': el motor de envío no es válido'];
+            }
+            $cc = 'Correo_'.$caso.'_CC';
+            if (isset($post[$cc]) && is_scalar($post[$cc]) && trim((string) $post[$cc]) !== '') {
+                $valor = trim((string) $post[$cc]);
+                if (strlen($valor) > 255) {
+                    $errores[] = ['message' => $titulo.': las copias superan los 255 caracteres'];
+                    continue;
+                }
+                foreach (preg_split('/[;,]+/', $valor) ?: [] as $correo) {
+                    if (trim($correo) !== '' && filter_var(trim($correo), FILTER_VALIDATE_EMAIL) === false) {
+                        $errores[] = ['message' => $titulo.': «'.mb_substr(trim($correo), 0, 40).'» no es un correo válido'];
+                        break;
+                    }
+                }
+            } elseif (isset($post[$cc]) && !is_scalar($post[$cc])) {
+                $errores[] = ['message' => $titulo.': las copias no son válidas'];
+            }
+        }
+        return $errores;
+    }
+
+    /*******************************************************************/
     // Se validan los datos
     /*******************************************************************/
     private function dataCheck($POST){
@@ -693,7 +819,7 @@ class sistemaOpciones extends ControllerBase {
             'encode'                    => '',
             'ValidarEmail'              => 'Sistema_Email,Contacto_Email,RepresentanteEmail',
             'ValidarNumero'             => '',
-            'ValidarEntero'             => 'AsistenteIA_Uso,AsistenteIA_Timeout,AsistenteIA_MaxTokens,AsistenteIA_RateMax,AsistenteIA_Modo',
+            'ValidarEntero'             => 'AsistenteIA_Uso,AsistenteIA_Timeout,AsistenteIA_MaxTokens,AsistenteIA_RateMax,AsistenteIA_Modo,'.self::CLAVES_SEGURIDAD,
             'ValidarRut'                => 'Sistema_Rut,RepresentanteRut',
             'ValidarPatente'            => '',
             'ValidarFecha'              => '',
