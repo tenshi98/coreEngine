@@ -606,6 +606,18 @@ class bodegasMovimientoProductos extends ControllerBase {
             return ['code' => 400, 'message' => 'La bodega indicada no corresponde al movimiento'];
         }
         /************************************/
+        // Traspaso: el movimiento debe tener bodega de origen (egreso) y destino (ingreso) distintas
+        $idBodegaIngresoMov = (int)($dataMov['idBodegasIngreso'] ?? 0);
+        $idBodegaEgresoMov  = (int)($dataMov['idBodegasEgreso'] ?? 0);
+        if ($idEstadoIngreso === 3) {
+            if ($idBodegaIngresoMov <= 0 || $idBodegaEgresoMov <= 0) {
+                return ['code' => 400, 'message' => 'Debe indicar las bodegas de origen y destino'];
+            }
+            if ($idBodegaIngresoMov === $idBodegaEgresoMov) {
+                return ['code' => 400, 'message' => 'La bodega de origen y destino no pueden ser iguales'];
+            }
+        }
+        /************************************/
         // 4. Validaciones básicas previas (mantener las existentes)
         /************************************/
         if ($idMovimiento <= 0) {                           return ['code' => 400, 'message' => 'Movimiento inválido'];}
@@ -645,47 +657,64 @@ class bodegasMovimientoProductos extends ControllerBase {
             /*******************************************************************/
             // Insertar producto del movimiento
             /*******************************************************************/
-            // Se crean los datos
-            $arrTareas = [
-                'idMovimiento'    => $idMovimiento,
-                'idEstadoIngreso' => $idEstadoIngreso,
-                'idBodegas'       => $idBodega,
-                'idPosicion'      => ($idPosicion > 0) ? $idPosicion : '',
-                'idProducto'      => $idProducto,
-                'Number'          => $cantidad
-            ];
-            /************************************/
-            // Se genera la query
-            $query = [
-                'data'      => 'idMovimiento,idEstadoIngreso,idBodegas,idPosicion,idProducto,Number',
-                'required'  => 'idMovimiento,idEstadoIngreso,idBodegas,idProducto,Number',
-                'unique'    => '',
-                'encode'    => '',
-                'table'     => 'bodegas_movimientos_productos',
-                'Post'      => $arrTareas
-            ];
-            /************************************/
-            // Se genera el chequeo
-            $DataCheck = $this->dataCheck_1($arrTareas);
-            // Preparo los datos
-            $xParams  = ['DataCheck' => $DataCheck, 'query' => $query, 'newBDConn' => $DBConn];
-            // Ejecuto la query
-            $Response = $this->Base_insert($xParams);
+            // Ingreso/Egreso: una fila. Traspaso (3): par de filas como createMov
+            // (egreso 2 en la bodega de origen + ingreso 1 en la de destino).
+            // La posición solo aplica a la fila de la bodega indicada.
+            $filasMov = ($idEstadoIngreso === 3)
+                ? [
+                    ['idEstadoIngreso' => 2, 'idBodegas' => $idBodegaEgresoMov],
+                    ['idEstadoIngreso' => 1, 'idBodegas' => $idBodegaIngresoMov],
+                ]
+                : [
+                    ['idEstadoIngreso' => $idEstadoIngreso, 'idBodegas' => $idBodega],
+                ];
+            foreach ($filasMov as $filaMov) {
+                // Se crean los datos
+                $arrTareas = [
+                    'idMovimiento'    => $idMovimiento,
+                    'idEstadoIngreso' => $filaMov['idEstadoIngreso'],
+                    'idBodegas'       => $filaMov['idBodegas'],
+                    'idPosicion'      => ($idPosicion > 0 && $filaMov['idBodegas'] === $idBodega) ? $idPosicion : '',
+                    'idProducto'      => $idProducto,
+                    'Number'          => $cantidad
+                ];
+                /************************************/
+                // Se genera la query
+                $query = [
+                    'data'      => 'idMovimiento,idEstadoIngreso,idBodegas,idPosicion,idProducto,Number',
+                    'required'  => 'idMovimiento,idEstadoIngreso,idBodegas,idProducto,Number',
+                    'unique'    => '',
+                    'encode'    => '',
+                    'table'     => 'bodegas_movimientos_productos',
+                    'Post'      => $arrTareas
+                ];
+                /************************************/
+                // Se genera el chequeo
+                $DataCheck = $this->dataCheck_1($arrTareas);
+                // Preparo los datos
+                $xParams  = ['DataCheck' => $DataCheck, 'query' => $query, 'newBDConn' => $DBConn];
+                // Ejecuto la query
+                $Response = $this->Base_insert($xParams);
 
-            /************************************/
-            // Si falla la ejecucion, se revierte de inmediato
-            if ($Response['status'] === false) {
-                // Se revierte la transaccion activa (no-op si no hay transaccion)
-                $this->Base_transactionRollback(['newBDConn' => $DBConn]);
-                // Se reporta el error
-                return ['code' => 500, 'message' => 'Error al operar con la Base de Datos', 'error' => $Response['error'] ?? ''];
+                /************************************/
+                // Si falla la ejecucion, se revierte de inmediato
+                if ($Response['status'] === false) {
+                    // Se revierte la transaccion activa (no-op si no hay transaccion)
+                    $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                    // Se reporta el error
+                    return ['code' => 500, 'message' => 'Error al operar con la Base de Datos', 'error' => $Response['error'] ?? ''];
+                }
             }
 
             /*******************************************************************/
             // Obtener stock actual
             /*******************************************************************/
-            // Variable
+            // Variable (traspaso: Cantidad = destino/ingreso, CantidadOrigen = origen/egreso)
             $campoStock = ', bodegas_productos_stocks.Cantidad_idBodegas_' . $idBodega . ' AS Cantidad';
+            if ($idEstadoIngreso === 3) {
+                $campoStock  = ', bodegas_productos_stocks.Cantidad_idBodegas_' . $idBodegaIngresoMov . ' AS Cantidad';
+                $campoStock .= ', bodegas_productos_stocks.Cantidad_idBodegas_' . $idBodegaEgresoMov . ' AS CantidadOrigen';
+            }
             //Se consultan los stocks
             $query = [
                 'data'    => '
@@ -721,22 +750,58 @@ class bodegasMovimientoProductos extends ControllerBase {
             /*******************************************************************/
             $idStocks        = null;
             $stockActual     = 0;
+            $stockOrigen     = 0;
             $ProductoNombre  = null;
 
             if (!empty($arrStocks['data'])) {
                 $stock          = $arrStocks['data'][0];
                 $idStocks       = $stock['idStocks'] ?? null;
                 $stockActual    = (float)($stock['Cantidad'] ?? 0);
+                $stockOrigen    = (float)($stock['CantidadOrigen'] ?? 0);
                 $ProductoNombre = ($stock['Producto'] ?? 'Producto ID '.$idProducto);
             }
 
             /*******************************************************************/
-            // Calcular nuevo stock
+            // Traspaso (3): resta en la bodega de egreso (origen) y suma en la de ingreso (destino)
+            /*******************************************************************/
+            if ($idEstadoIngreso === 3) {
+                // Validar stock del origen
+                if ($cantidad > $stockOrigen) {
+                    // Se revierte la transaccion activa (no-op si no hay transaccion)
+                    $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                    // Se reporta el error
+                    return ['code' => 400, 'message' => 'Stock insuficiente para realizar el traspaso del producto ' . $ProductoNombre . ' ('.$stockOrigen.' Actual)'];
+                }
+                // Actualizar / crear stock de ambas bodegas
+                $bodegasMovimiento    = new bodegasMovimiento();
+                $guardarStockTraspaso = $bodegasMovimiento->guardarStockTraspaso($idStocks, $idProducto, $idBodegaIngresoMov, $stockActual + $cantidad, $idBodegaEgresoMov, $stockOrigen - $cantidad, $DBConn);
+                if($guardarStockTraspaso['code'] != 200){
+                    // Se revierte la transaccion activa (no-op si no hay transaccion)
+                    $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                    // Se reporta el error
+                    return $guardarStockTraspaso;
+                }
+                // Confirmar transacción solo si corresponde
+                if($NewDBConn === null){
+                    $ResponseCommit = $this->Base_transactionCommit(['newBDConn' => $DBConn]);
+                    if ($ResponseCommit['status'] === false) {
+                        // Se revierte la transaccion activa (no-op si no hay transaccion)
+                        $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                        // Se reporta el error
+                        return ['code' => 500, 'message' => 'Error al operar con la Base de Datos', 'error' => $ResponseCommit['error'] ?? ''];
+                    }
+                }
+                // Retorno los datos
+                return ['code' => 200, 'data' => $Response];
+            }
+
+            /*******************************************************************/
+            // Calcular nuevo stock (Ingreso/Egreso)
             /*******************************************************************/
             $nuevoStock = match ($idEstadoIngreso) {
                 1 => $stockActual + $cantidad,
                 2 => $stockActual - $cantidad,
-                default => 0
+                default => throw new \LogicException('Tipo de movimiento no soportado: ' . $idEstadoIngreso)
             };
 
             /*******************************************************************/
@@ -819,7 +884,7 @@ class bodegasMovimientoProductos extends ControllerBase {
         // Validación adicional: verificar que el registro pertenezca al movimiento
         /************************************/
         $queryCheck = [
-            'data'   => 'idMovimiento,Number,idBodegas,idProducto',
+            'data'   => 'idMovimiento,idEstadoIngreso,Number,idBodegas,idProducto',
             'table'  => 'bodegas_movimientos_productos',
             'where'  => 'idExistencia = ?',
             'params' => [$idExistencia],
@@ -864,7 +929,7 @@ class bodegasMovimientoProductos extends ControllerBase {
         if ($moverBodegaProducto) {                       return ['code' => 400, 'message' => 'Se cambio la bodega o producto'];}
         if ($idExistencia <= 0) {                         return ['code' => 400, 'message' => 'Registro inválido'];}
         if ($idMovimiento <= 0) {                         return ['code' => 400, 'message' => 'Movimiento inválido'];}
-        if (!in_array($idEstadoIngreso, [1, 2], true)) {  return ['code' => 400, 'message' => 'Tipo de movimiento inválido'];}
+        if (!in_array($idEstadoIngreso, [1, 2, 3], true)) { return ['code' => 400, 'message' => 'Tipo de movimiento inválido'];}
         if ($idBodega <= 0) {                             return ['code' => 400, 'message' => 'Debe indicar una bodega válida'];}
         if ($idProducto <= 0) {                           return ['code' => 400, 'message' => 'Producto inválido'];}
         if ($cantidadNueva <= 0) {                        return ['code' => 400, 'message' => 'La cantidad debe ser mayor que cero'];}
@@ -873,6 +938,46 @@ class bodegasMovimientoProductos extends ControllerBase {
         // La posición es opcional, pero si se indica debe existir y ser de la bodega
         if ($idPosicion > 0 && !$this->existePosicionEnBodega($idPosicion, $idBodega, $DBConn)) {
             return ['code' => 400, 'message' => 'La posición indicada no existe o no pertenece a la bodega seleccionada'];
+        }
+
+        /*******************************************************************/
+        // Traspaso (3): la fila editada es una de las dos patas del par
+        // (egreso 2 en origen / ingreso 1 en destino); se valida contra el movimiento
+        /*******************************************************************/
+        $idEstadoFila       = $idEstadoIngreso; // estado que se guarda en la fila (nunca 3)
+        $idBodegaIngresoMov = 0;
+        $idBodegaEgresoMov  = 0;
+        if ($idEstadoIngreso === 3) {
+            // Se consulta el movimiento
+            $queryMov = [
+                'data'    => 'idMovimiento,idBodegasIngreso,idBodegasEgreso',
+                'table'   => 'bodegas_movimientos',
+                'where'   => 'idMovimiento = ?',
+                'params'  => [$idMovimiento],
+                'group'   => '',
+                'having'  => '',
+                'order'   => '',
+                'limit'   => 1
+            ];
+            $xParamsMov = ['query' => $queryMov];
+            if ($NewDBConn !== null) { $xParamsMov['newBDConn'] = $NewDBConn; }
+            $RowMov = $this->Base_GetByID($xParamsMov);
+            if ($RowMov['status'] !== true || empty($RowMov['data'])) {
+                return ['code' => 400, 'message' => 'Movimiento inexistente'];
+            }
+            $idBodegaIngresoMov = (int)($RowMov['data']['idBodegasIngreso'] ?? 0);
+            $idBodegaEgresoMov  = (int)($RowMov['data']['idBodegasEgreso'] ?? 0);
+            if ($idBodegaIngresoMov <= 0 || $idBodegaEgresoMov <= 0) {
+                return ['code' => 400, 'message' => 'Debe indicar las bodegas de origen y destino'];
+            }
+            if ($idBodegaIngresoMov === $idBodegaEgresoMov) {
+                return ['code' => 400, 'message' => 'La bodega de origen y destino no pueden ser iguales'];
+            }
+            // La fila debe ser la pata de ingreso (destino) o la de egreso (origen) del traspaso
+            $idEstadoFila = (int)$arrCheck['data'][0]['idEstadoIngreso'];
+            if (!(($idEstadoFila === 1 && $idBodega === $idBodegaIngresoMov) || ($idEstadoFila === 2 && $idBodega === $idBodegaEgresoMov))) {
+                return ['code' => 400, 'message' => 'El registro no corresponde a una pata del traspaso'];
+            }
         }
 
         /*******************************************************************/
@@ -910,7 +1015,7 @@ class bodegasMovimientoProductos extends ControllerBase {
             $arrTareas = [
                 'idExistencia'    => $idExistencia,
                 'idMovimiento'    => $idMovimiento,
-                'idEstadoIngreso' => $idEstadoIngreso,
+                'idEstadoIngreso' => $idEstadoFila,
                 'idBodegas'       => $idBodega,
                 'idPosicion'      => ($idPosicion > 0) ? $idPosicion : '',
                 'idProducto'      => $idProducto,
@@ -1003,8 +1108,12 @@ class bodegasMovimientoProductos extends ControllerBase {
             /*******************************************************************/
             // Obtener stock actual
             /*******************************************************************/
-            // Variable
+            // Variable (traspaso: Cantidad = destino/ingreso, CantidadOrigen = origen/egreso)
             $campoStock = ', bodegas_productos_stocks.Cantidad_idBodegas_' . $idBodega. ' AS Cantidad';
+            if ($idEstadoIngreso === 3) {
+                $campoStock  = ', bodegas_productos_stocks.Cantidad_idBodegas_' . $idBodegaIngresoMov . ' AS Cantidad';
+                $campoStock .= ', bodegas_productos_stocks.Cantidad_idBodegas_' . $idBodegaEgresoMov . ' AS CantidadOrigen';
+            }
             // Se consultan los stocks
             $query = [
                 'data'    => '
@@ -1040,22 +1149,112 @@ class bodegasMovimientoProductos extends ControllerBase {
             /*******************************************************************/
             $idStocks        = null;
             $stockActual     = 0;
+            $stockOrigen     = 0;
             $ProductoNombre  = null;
 
             if (!empty($arrStocks['data'])) {
                 $stock          = $arrStocks['data'][0];
                 $idStocks       = $stock['idStocks'] ?? null;
                 $stockActual    = (float)($stock['Cantidad'] ?? 0);
+                $stockOrigen    = (float)($stock['CantidadOrigen'] ?? 0);
                 $ProductoNombre = ($stock['Producto'] ?? 'Producto ID '.$idProducto);
             }
 
             /*******************************************************************/
-            // Calcular nuevo stock
+            // Traspaso (3): revierte el efecto previo y aplica el nuevo con la diferencia
+            // (origen/egreso -= diferencia, destino/ingreso += diferencia)
+            /*******************************************************************/
+            if ($idEstadoIngreso === 3) {
+                $nuevoStockDestino = $stockActual + $diferencia;
+                $nuevoStockOrigen  = $stockOrigen - $diferencia;
+                // Validar stock (origen y destino no pueden quedar negativos)
+                if ($nuevoStockOrigen < 0 || $nuevoStockDestino < 0) {
+                    // Se revierte la transaccion activa (no-op si no hay transaccion)
+                    $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                    // Se reporta el error
+                    return ['code' => 400, 'message' => 'Stock insuficiente para modificar el traspaso del producto ' . $ProductoNombre . ' ('.$stockOrigen.' Actual en origen)'];
+                }
+
+                // Se localiza la fila contraparte del par (misma cantidad previa, estado y bodega opuestos)
+                $esFilaIngreso = ($idEstadoFila === 1);
+                $query = [
+                    'data'    => 'idExistencia',
+                    'table'   => 'bodegas_movimientos_productos',
+                    'join'    => '',
+                    'where'   => 'idMovimiento = ? AND idProducto = ? AND idEstadoIngreso = ? AND idBodegas = ? AND Number = ? AND idExistencia != ?',
+                    'params'  => [$idMovimiento, $idProducto, ($esFilaIngreso ? 2 : 1), ($esFilaIngreso ? $idBodegaEgresoMov : $idBodegaIngresoMov), $cantidadAnterior, $idExistencia],
+                    'group'   => '',
+                    'having'  => '',
+                    'order'   => 'idExistencia ASC',
+                    'limit'   => 1
+                ];
+                $xParams    = ['query' => $query, 'newBDConn' => $DBConn];
+                $arrPareja  = $this->Base_GetList($xParams);
+                if ($arrPareja['status'] === false) {
+                    $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                    return ['code' => 500, 'message' => 'Error al operar con la Base de Datos', 'error' => $arrPareja['error'] ?? ''];
+                }
+                if (empty($arrPareja['data'])) {
+                    $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                    return ['code' => 400, 'message' => 'No se encontró la fila contraparte del traspaso'];
+                }
+
+                // Se actualiza la cantidad de la fila contraparte
+                $arrTareasPar = [
+                    'idExistencia'    => (int)$arrPareja['data'][0]['idExistencia'],
+                    'idMovimiento'    => $idMovimiento,
+                    'idEstadoIngreso' => ($esFilaIngreso ? 2 : 1),
+                    'idBodegas'       => ($esFilaIngreso ? $idBodegaEgresoMov : $idBodegaIngresoMov),
+                    'idProducto'      => $idProducto,
+                    'Number'          => $cantidadNueva
+                ];
+                $query = [
+                    'data'      => 'idExistencia,idMovimiento,idEstadoIngreso,idBodegas,idProducto,Number',
+                    'required'  => 'idExistencia,idMovimiento,idEstadoIngreso,idBodegas,idProducto,Number',
+                    'unique'    => '',
+                    'encode'    => '',
+                    'table'     => 'bodegas_movimientos_productos',
+                    'where'     => 'idExistencia',
+                    'Post'      => $arrTareasPar
+                ];
+                $DataCheckPar = $this->dataCheck_1($arrTareasPar);
+                $ResponsePar  = $this->Base_update(['DataCheck' => $DataCheckPar, 'query' => $query, 'newBDConn' => $DBConn]);
+                if ($ResponsePar['status'] === false) {
+                    $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                    return ['code' => 500, 'message' => 'Error al operar con la Base de Datos', 'error' => $ResponsePar['error'] ?? ''];
+                }
+
+                // Actualizar / crear stock de ambas bodegas
+                $bodegasMovimiento    = new bodegasMovimiento();
+                $guardarStockTraspaso = $bodegasMovimiento->guardarStockTraspaso($idStocks, $idProducto, $idBodegaIngresoMov, $nuevoStockDestino, $idBodegaEgresoMov, $nuevoStockOrigen, $DBConn);
+                if($guardarStockTraspaso['code'] != 200){
+                    // Se revierte la transaccion activa (no-op si no hay transaccion)
+                    $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                    // Se reporta el error
+                    return $guardarStockTraspaso;
+                }
+
+                // Confirmar transacción solo si corresponde
+                if($NewDBConn === null){
+                    $ResponseCommit = $this->Base_transactionCommit(['newBDConn' => $DBConn]);
+                    if ($ResponseCommit['status'] === false) {
+                        // Se revierte la transaccion activa (no-op si no hay transaccion)
+                        $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                        // Se reporta el error
+                        return ['code' => 500, 'message' => 'Error al operar con la Base de Datos', 'error' => $ResponseCommit['error'] ?? ''];
+                    }
+                }
+                // Retorno los datos
+                return ['code' => 200, 'data' => $Response];
+            }
+
+            /*******************************************************************/
+            // Calcular nuevo stock (Ingreso/Egreso)
             /*******************************************************************/
             $nuevoStock = match ($idEstadoIngreso) {
                 1 => $stockActual + $diferencia,
                 2 => $stockActual - $diferencia,
-                default => 0
+                default => throw new \LogicException('Tipo de movimiento no soportado: ' . $idEstadoIngreso)
             };
 
             /*******************************************************************/
@@ -1224,6 +1423,155 @@ class bodegasMovimientoProductos extends ControllerBase {
                 $this->Base_transactionRollback(['newBDConn' => $DBConn]);
                 // Se reporta el error
                 return ['code' => 400, 'message' => 'La bodega del movimiento no es válida'];
+            }
+
+            /*******************************************************************/
+            // Se consulta el movimiento para detectar si es un traspaso
+            // (bodega de ingreso y de egreso informadas y distintas)
+            /*******************************************************************/
+            $query = [
+                'data'    => 'idMovimiento,idBodegasIngreso,idBodegasEgreso',
+                'table'   => 'bodegas_movimientos',
+                'where'   => 'idMovimiento = ?',
+                'params'  => [$idMovimiento],
+                'group'   => '',
+                'having'  => '',
+                'order'   => '',
+                'limit'   => 1
+            ];
+            $RowMov = $this->Base_GetByID(['query' => $query, 'newBDConn' => $DBConn]);
+            /************************************/
+            // Si falla la ejecucion, se revierte de inmediato
+            if ($RowMov['status'] !== true) {
+                // Se revierte la transaccion activa (no-op si no hay transaccion)
+                $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                // Se reporta el error
+                return ['code' => 500, 'message' => 'Error al consultar el movimiento', 'error' => $RowMov['error'] ?? ''];
+            }
+            $idBodegaIngresoMov = (int)($RowMov['data']['idBodegasIngreso'] ?? 0);
+            $idBodegaEgresoMov  = (int)($RowMov['data']['idBodegasEgreso'] ?? 0);
+            $esTraspaso         = ($idBodegaIngresoMov > 0 && $idBodegaEgresoMov > 0 && $idBodegaIngresoMov !== $idBodegaEgresoMov);
+
+            /*******************************************************************/
+            // Traspaso (3): se borra el par de filas (egreso 2 en origen + ingreso 1
+            // en destino) y se revierte origen (suma) y destino (resta) a la vez
+            /*******************************************************************/
+            if ($esTraspaso) {
+
+                /************************************/
+                // La fila debe ser la pata de ingreso (destino) o la de egreso (origen)
+                if (!(($idEstadoIngreso === 1 && $idBodega === $idBodegaIngresoMov) || ($idEstadoIngreso === 2 && $idBodega === $idBodegaEgresoMov))) {
+                    // Se revierte la transaccion activa (no-op si no hay transaccion)
+                    $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                    // Se reporta el error
+                    return ['code' => 400, 'message' => 'El registro no corresponde a una pata del traspaso'];
+                }
+
+                /************************************/
+                // Se localiza la fila contraparte del par (mismo movimiento y producto, estado y bodega opuestos, misma cantidad)
+                $esFilaIngreso = ($idEstadoIngreso === 1);
+                $query = [
+                    'data'    => 'idExistencia',
+                    'table'   => 'bodegas_movimientos_productos',
+                    'join'    => '',
+                    'where'   => 'idMovimiento = ? AND idProducto = ? AND idEstadoIngreso = ? AND idBodegas = ? AND Number = ? AND idExistencia != ?',
+                    'params'  => [$idMovimiento, $idProducto, ($esFilaIngreso ? 2 : 1), ($esFilaIngreso ? $idBodegaEgresoMov : $idBodegaIngresoMov), $cantidad, (int)$producto['idExistencia']],
+                    'group'   => '',
+                    'having'  => '',
+                    'order'   => 'idExistencia ASC',
+                    'limit'   => 1
+                ];
+                $arrPareja = $this->Base_GetList(['query' => $query, 'newBDConn' => $DBConn]);
+                if ($arrPareja['status'] === false) {
+                    $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                    return ['code' => 500, 'message' => 'Error al operar con la Base de Datos', 'error' => $arrPareja['error'] ?? ''];
+                }
+                if (empty($arrPareja['data'])) {
+                    $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                    return ['code' => 400, 'message' => 'No se encontró la fila contraparte del traspaso'];
+                }
+                $idExistenciaPar = (int)$arrPareja['data'][0]['idExistencia'];
+
+                /************************************/
+                // Se consultan los stocks de ambas bodegas (Cantidad = destino, CantidadOrigen = origen)
+                $query = [
+                    'data'    => 'idStocks,idProducto,Cantidad_idBodegas_' . $idBodegaIngresoMov . ' AS Cantidad,Cantidad_idBodegas_' . $idBodegaEgresoMov . ' AS CantidadOrigen',
+                    'table'   => 'bodegas_productos_stocks',
+                    'join'    => '',
+                    'where'   => 'idProducto = ?',
+                    'params'  => [$idProducto],
+                    'group'   => '',
+                    'having'  => '',
+                    'order'   => 'idProducto ASC',
+                    'limit'   => 1
+                ];
+                $arrStocks = $this->Base_GetList(['query' => $query, 'newBDConn' => $DBConn]);
+                if ($arrStocks['status'] === false) {
+                    $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                    return ['code' => 500, 'message' => 'Error al consultar el stock', 'error' => $arrStocks['error'] ?? ''];
+                }
+                if (empty($arrStocks['data']) || empty($arrStocks['data'][0]['idStocks'])) {
+                    $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                    return ['code' => 400, 'message' => 'No existe stock para el producto: ' . $idProducto];
+                }
+                $idStocks    = $arrStocks['data'][0]['idStocks'];
+                $stockActual = (float)($arrStocks['data'][0]['Cantidad'] ?? 0);
+                $stockOrigen = (float)($arrStocks['data'][0]['CantidadOrigen'] ?? 0);
+
+                /************************************/
+                // Reversion: el destino resta lo sumado y el origen suma lo restado
+                $nuevoStockDestino = $stockActual - $cantidad;
+                $nuevoStockOrigen  = $stockOrigen + $cantidad;
+                if ($nuevoStockDestino < 0) {
+                    // Se revierte la transaccion activa (no-op si no hay transaccion)
+                    $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                    // Se reporta el error
+                    return ['code' => 400, 'message' => 'No es posible eliminar el movimiento porque el stock resultante sería negativo para el producto ' . $idProducto];
+                }
+
+                /************************************/
+                // Se eliminan ambas filas del par
+                $arrEliminar = [$PostData, ['idExistencia' => $this->Codification->encryptDecrypt('encrypt', $idExistenciaPar)['data'] ?? '']];
+                foreach ($arrEliminar as $PostFila) {
+                    $query = [
+                        'files'      => '',
+                        'table'      => 'bodegas_movimientos_productos',
+                        'where'      => 'idExistencia',
+                        'SubCarpeta' => '',
+                        'Post'       => $PostFila
+                    ];
+                    $xParams  = ['query' => $query, 'newBDConn' => $DBConn];
+                    $Response = $this->Base_delete($xParams);
+                    if ($Response['status'] === false) {
+                        $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                        return ['code' => 500, 'message' => 'Error al eliminar el producto del movimiento', 'error' => $Response['error'] ?? ''];
+                    }
+                }
+
+                /************************************/
+                // Se revierte el stock de origen y destino
+                $bodegasMovimiento    = new bodegasMovimiento();
+                $guardarStockTraspaso = $bodegasMovimiento->guardarStockTraspaso($idStocks, $idProducto, $idBodegaIngresoMov, $nuevoStockDestino, $idBodegaEgresoMov, $nuevoStockOrigen, $DBConn);
+                if($guardarStockTraspaso['code'] != 200){
+                    // Se revierte la transaccion activa (no-op si no hay transaccion)
+                    $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                    // Se reporta el error
+                    return $guardarStockTraspaso;
+                }
+
+                /************************************/
+                // Confirmar transacción solo si corresponde
+                if($NewDBConn === null){
+                    $ResponseCommit = $this->Base_transactionCommit(['newBDConn' => $DBConn]);
+                    if ($ResponseCommit['status'] === false) {
+                        // Se revierte la transaccion activa (no-op si no hay transaccion)
+                        $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                        // Se reporta el error
+                        return ['code' => 500, 'message' => 'Error al operar con la Base de Datos', 'error' => $ResponseCommit['error'] ?? ''];
+                    }
+                }
+                // Retorno los datos
+                return ['code' => 200, 'data' => $Response];
             }
 
             /*******************************************************************/
