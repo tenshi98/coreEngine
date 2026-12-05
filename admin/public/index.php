@@ -32,6 +32,9 @@ require_once __DIR__ . '/../../vendors/application/security/RateLimiter.php';
 // Protección contra Cross-Site Request Forgery (token de sesión)
 require_once __DIR__ . '/../../vendors/application/security/CsrfToken.php';
 
+// Idempotencia de escrituras (clave de operación, ADR-0034)
+require_once __DIR__ . '/../../vendors/application/security/IdempotencyKey.php';
+
 // Concesión de capacidades de acceso por ámbito (scope) para endpoints genéricos
 // compartidos por varios módulos (p.ej. /core/fileExplorer/*). Complementa al
 // CSRF: valida QUÉ puede hacer el usuario, no de dónde viene la petición.
@@ -88,8 +91,10 @@ $f3->set('AUTOLOAD',$Autoload);                       //Autoload
 // Esa diferencia provocaba que SessionService::check() reconstruyera la sesion
 // (nuevo ID, token CSRF nuevo) mientras el navegador seguia enviando el anterior -> 419.
 // Se alambra ambas vidas a 1 dia para que coincidan con TokenExpires (1 dia).
-ini_set('session.gc_maxlifetime', 86400);
-$f3->set('JAR.lifetime', 86400); // aplica session_set_cookie_params ANTES de session_start()
+// La duracion sale de la politica de la plataforma (Seguridad_SesionDuracionSeg, 86400 por defecto)
+$SesionDuracionSeg = SecurityPolicyService::get('Seguridad_SesionDuracionSeg');
+ini_set('session.gc_maxlifetime', $SesionDuracionSeg);
+$f3->set('JAR.lifetime', $SesionDuracionSeg); // aplica session_set_cookie_params ANTES de session_start()
 
 /**********************************************************************************************************************************/
 /*                                                       Sesion Usuario                                                           */

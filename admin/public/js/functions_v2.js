@@ -554,6 +554,14 @@
     }
 
     /**********************************************************/
+    //Avisos no fatales de una respuesta JSON {data:{avisos:[...]}} (vacio si no hay)
+    function avisosDeRespuesta(jqXHR) {
+        const json = parseJsonSeguro(jqXHR ? jqXHR.responseText : '');
+        const lista = json && json.data && Array.isArray(json.data.avisos) ? json.data.avisos : [];
+        return lista.filter(a => a !== null && a !== '');
+    }
+
+    /**********************************************************/
     //Se ejecutan las opciones
     function SendDataOptions(Options, jqXHR) {
         //Blindaje: permite llamarla sin opciones
@@ -605,7 +613,14 @@
         }
         //Mostrar Notificacion
         if (optSet(Options, 'showNoti')) {
-            Swal.fire({icon: 'success', title: 'Notificación', html: Options.showNoti});
+            //Si la respuesta trae data.avisos (avisos no fatales), la notificacion pasa a "warning" y los lista
+            const avisos = avisosDeRespuesta(jqXHR);
+            if (avisos.length) {
+                const lista = avisos.map(a => '<li>' + escapeHtml(String(a)) + '</li>').join('');
+                Swal.fire({icon: 'warning', title: 'Notificación con avisos', html: Options.showNoti + '<ul class="text-start mt-2">' + lista + '</ul>'});
+            } else {
+                Swal.fire({icon: 'success', title: 'Notificación', html: Options.showNoti});
+            }
         }
         //Mueve a otro tab
         if (optSet(Options, 'triggerTab')) { $(Options.triggerTab).tab('show'); }
@@ -1205,5 +1220,78 @@
         //handlers de las vistas, de modo que serialize() ya incluye el token).
         //Cubre tambien formularios creados dinamicamente (modales, fragmentos).
         document.addEventListener('submit', (e) => ensureField(e.target), true);
+    })();
+
+    /**********************************************************/
+    //IDEMPOTENCIA (ADR-0034): clave de operacion por escritura.
+    //Cada operacion (verbo + url + cuerpo) recibe una clave UUID que viaja en la
+    //cabecera X-Idempotency-Key. El doble clic, el reintento por red y el
+    //reintento tras 419 REUTILIZAN la misma clave (el servidor ejecuta una sola
+    //vez y reproduce la respuesta); al terminar con exito la clave se descarta,
+    //de modo que repetir despues la misma accion a proposito crea una operacion nueva.
+    //El servidor ignora las rutas de lectura (listados, filtros, vistas).
+    //Para excluir una llamada: $.ajax({ idempotent: false, ... }).
+    (function initIdempotency() {
+        if (typeof $ === 'undefined' || !$.ajaxPrefilter) { return; }
+        const HEADER = 'X-Idempotency-Key';
+        const FIELDS = ['_token', '_idem'];
+        const TTL    = 10 * 60 * 1000;
+        const pending = {};   //huella -> { key, t }
+        //UUID v4 (crypto cuando existe; respaldo con getRandomValues/Math.random)
+        function newKey() {
+            if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+                return window.crypto.randomUUID();
+            }
+            const b = new Uint8Array(16);
+            if (window.crypto && window.crypto.getRandomValues) { window.crypto.getRandomValues(b); }
+            else { for (let i = 0; i < 16; i++) { b[i] = Math.floor(Math.random() * 256); } }
+            b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+            const h = Array.prototype.map.call(b, x => ('0' + x.toString(16)).slice(-2)).join('');
+            return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+        }
+        //Cuerpo normalizado (sin los campos de seguridad) para la huella
+        function bodyOf(data) {
+            if (data == null) { return ''; }
+            if (typeof data === 'string') {
+                return data.split('&').filter(p => FIELDS.indexOf(decodeURIComponent((p.split('=')[0] || '').replace(/\+/g, ' '))) === -1).join('&');
+            }
+            if (window.FormData && data instanceof window.FormData) {
+                const out = [];
+                data.forEach(function (v, k) {
+                    if (FIELDS.indexOf(k) !== -1) { return; }
+                    out.push(k + '=' + ((window.File && v instanceof window.File) ? v.name + ':' + v.size : v));
+                });
+                return out.join('&');
+            }
+            if (typeof data === 'object') {
+                const copy = Object.assign({}, data);
+                FIELDS.forEach(f => { delete copy[f]; });
+                try { return JSON.stringify(copy); } catch (e) { return ''; }
+            }
+            return String(data);
+        }
+        //Huella corta (djb2) de verbo + url + cuerpo
+        function fingerprint(verb, url, body) {
+            const txt = verb + ' ' + url + ' ' + body;
+            let h = 5381;
+            for (let i = 0; i < txt.length; i++) { h = ((h << 5) + h + txt.charCodeAt(i)) | 0; }
+            return verb + ' ' + url + ' ' + (h >>> 0).toString(16) + ':' + txt.length;
+        }
+        $.ajaxPrefilter(function (opts, orig, jqXHR) {
+            const verb = String(opts.type || opts.method || 'GET').toUpperCase();
+            if (verb === 'GET' || verb === 'HEAD' || verb === 'OPTIONS') { return; }
+            if (opts.idempotent === false) { return; }
+            if (opts.headers && opts.headers[HEADER]) { return; }
+            //Se limpian claves antiguas
+            const now = Date.now();
+            Object.keys(pending).forEach(k => { if (now - pending[k].t > TTL) { delete pending[k]; } });
+            //Clave estable por intencion
+            const fp = fingerprint(verb, String(opts.url || ''), bodyOf(orig && orig.data !== undefined ? orig.data : opts.data));
+            if (!pending[fp]) { pending[fp] = { key: newKey(), t: now }; }
+            opts.headers = opts.headers || {};
+            opts.headers[HEADER] = pending[fp].key;
+            //Exito: la operacion termino, la clave se descarta
+            jqXHR.done(function () { delete pending[fp]; });
+        });
     })();
 })();
