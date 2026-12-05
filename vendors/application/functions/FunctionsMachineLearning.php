@@ -470,23 +470,37 @@ class FunctionsMachineLearning {
 			return ['assign' => [], 'centroids' => [], 'sizes' => []];
 		}
 		$k = min(max(2, min(8, $k)), $count);
-		// php-ml usa random_int: la inicialización NO es reproducible (no existe semilla)
-		$clusters = $this->runPhpMl(function () use ($k, $samples) {
-			return (new Phpml\Clustering\KMeans($k))->cluster($samples);
-		});
-		$assign = [];
-		$cent   = [];
-		$sizes  = [];
-		foreach (array_values($clusters) as $idx => $points) {
-			$sizes[$idx] = count($points);
-			$sum = [];
-			foreach ($points as $key => $point) {
-				$assign[$key] = $idx;
-				foreach (array_values($point) as $c => $v) {
-					$sum[$c] = ($sum[$c] ?? 0.0) + (float) $v;
-				}
+		// Implementación propia determinista (php-ml usa random_int: sin semilla no es reproducible).
+		// Inicialización por punto más lejano (estilo k-means++ determinista) con varios reinicios
+		// desde distintas muestras de partida; se conserva la solución de menor inercia.
+		$keys = array_keys($samples);
+		$pts  = array_map('array_values', array_values($samples));
+		$dim  = count($pts[0]);
+		$best = null;
+		$bestInertia = INF;
+		$starts = min($count, 8);
+		for ($s = 0; $s < $starts; $s++) {
+			$first = (int) floor($s * $count / $starts);
+			$res   = $this->kmeansLloyd($pts, $k, $dim, $first);
+			if ($res['inertia'] < $bestInertia - 1e-12) {
+				$bestInertia = $res['inertia'];
+				$best        = $res;
 			}
-			$cent[$idx] = array_map(function ($s) use ($idx, $sizes) { return $sizes[$idx] > 0 ? $s / $sizes[$idx] : 0.0; }, $sum);
+		}
+		// Se descartan clusters vacíos y se reindexa
+		$map   = [];
+		$sizes = [];
+		$cent  = [];
+		foreach ($best['centroids'] as $c => $centroid) {
+			if ($best['sizes'][$c] > 0) {
+				$map[$c]  = count($sizes);
+				$sizes[]  = $best['sizes'][$c];
+				$cent[]   = $centroid;
+			}
+		}
+		$assign = [];
+		foreach ($best['labels'] as $i => $c) {
+			$assign[$keys[$i]] = $map[$c];
 		}
 		return ['assign' => $assign, 'centroids' => $cent, 'sizes' => $sizes];
 	}
@@ -496,6 +510,92 @@ class FunctionsMachineLearning {
 	/*                                              Metodos Privados                                                   */
 	/*                                                                                                                 */
 	/*******************************************************************************************************************/
+	/******************************************************************************/
+	/**
+	 * Una pasada de KMeans (Lloyd) con inicialización determinista por punto más lejano.
+	 *
+	 * @param array $pts   Muestras reindexadas (listas de floats).
+	 * @param int   $k     Número de clusters.
+	 * @param int   $dim   Dimensión de las muestras.
+	 * @param int   $first Índice de la muestra usada como primer centroide.
+	 *
+	 * @return array ['labels' => [i => cluster], 'centroids' => [..], 'sizes' => [..], 'inertia' => float].
+	 */
+	private function kmeansLloyd(array $pts, int $k, int $dim, int $first): array {
+		$n = count($pts);
+		$d2 = function (array $a, array $b) use ($dim) {
+			$t = 0.0;
+			for ($j = 0; $j < $dim; $j++) {
+				$x = (float) $a[$j] - (float) $b[$j];
+				$t += $x * $x;
+			}
+			return $t;
+		};
+		// Centroides iniciales: el de partida y, sucesivamente, la muestra más lejana a los ya elegidos
+		$cent  = [$pts[$first]];
+		$near  = [];
+		for ($i = 0; $i < $n; $i++) {
+			$near[$i] = $d2($pts[$i], $cent[0]);
+		}
+		while (count($cent) < $k) {
+			$pick = 0;
+			$max  = -1.0;
+			for ($i = 0; $i < $n; $i++) {
+				if ($near[$i] > $max) {
+					$max  = $near[$i];
+					$pick = $i;
+				}
+			}
+			$cent[] = $pts[$pick];
+			for ($i = 0; $i < $n; $i++) {
+				$near[$i] = min($near[$i], $d2($pts[$i], $pts[$pick]));
+			}
+		}
+		// Iteraciones de Lloyd
+		$labels = array_fill(0, $n, -1);
+		for ($iter = 0; $iter < 100; $iter++) {
+			$changed = false;
+			for ($i = 0; $i < $n; $i++) {
+				$bc = 0;
+				$bd = INF;
+				foreach ($cent as $c => $centroid) {
+					$d = $d2($pts[$i], $centroid);
+					if ($d < $bd) {
+						$bd = $d;
+						$bc = $c;
+					}
+				}
+				if ($labels[$i] !== $bc) {
+					$labels[$i] = $bc;
+					$changed    = true;
+				}
+			}
+			$sum   = array_fill(0, $k, array_fill(0, $dim, 0.0));
+			$sizes = array_fill(0, $k, 0);
+			for ($i = 0; $i < $n; $i++) {
+				$sizes[$labels[$i]]++;
+				for ($j = 0; $j < $dim; $j++) {
+					$sum[$labels[$i]][$j] += (float) $pts[$i][$j];
+				}
+			}
+			foreach ($cent as $c => $centroid) {
+				if ($sizes[$c] > 0) {
+					for ($j = 0; $j < $dim; $j++) {
+						$cent[$c][$j] = $sum[$c][$j] / $sizes[$c];
+					}
+				}
+			}
+			if (!$changed) {
+				break;
+			}
+		}
+		$inertia = 0.0;
+		for ($i = 0; $i < $n; $i++) {
+			$inertia += $d2($pts[$i], $cent[$labels[$i]]);
+		}
+		return ['labels' => $labels, 'centroids' => $cent, 'sizes' => $sizes, 'inertia' => $inertia];
+	}
+
 	/******************************************************************************/
 	/**
 	 * Convierte un valor de php.ini (p. ej. '256M') a bytes.
