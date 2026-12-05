@@ -3,7 +3,9 @@
 /*                                              Se define la clase                                                 */
 /*******************************************************************************************************************/
 /**
- * Helper transversal de exportación a Excel real (.xlsx) generado en servidor (ADR-0021).
+ * Helper transversal de exportación de datos (Excel y PDF) generada en servidor (ADR-0021, ADR-0035). Hoy expone la
+ * exportación a Excel real (.xlsx) con `buildExcel`/`downloadExcel`; la exportación a PDF (`buildPdf`/`downloadPdf`)
+ * comparte con ella cuota, auditoría y tope de filas y se añade en fases posteriores del proyecto.
  *
  * Carga PhpSpreadsheet (`vendors/libs/PhpSpreadsheet/vendor/autoload.php`), comprueba las extensiones de PHP,
  * escribe hojas tipadas (texto, entero, decimal, importe, porcentaje, fecha), neutraliza la inyección de
@@ -12,7 +14,7 @@
  * Es lógica pura: no toca la base de datos ni las rutas, y no hereda de ninguna clase. Solo usa `Writer\Xlsx`
  * (nunca un lector de archivos subidos). Todo texto se escribe con `setCellValueExplicit(TYPE_STRING)`.
  */
-class FunctionsExportExcel {
+class FunctionsExportData {
 
 	/** Metadatos de la última construcción (filas escritas y truncado). */
 	private $_meta = ['rows' => 0, 'truncated' => false];
@@ -70,7 +72,7 @@ class FunctionsExportExcel {
 	 *
 	 * @example
 	 * ```php
-	 * $Export = new FunctionsExportExcel();
+	 * $Export = new FunctionsExportData();
 	 * $Export->loadPhpSpreadsheet(); // true
 	 * ```
 	 */
@@ -164,7 +166,7 @@ class FunctionsExportExcel {
 	 *
 	 * @example
 	 * ```php
-	 * $max = FunctionsExportExcel::maxRows(); // 20000 por defecto
+	 * $max = FunctionsExportData::maxRows(); // 20000 por defecto
 	 * ```
 	 */
 	public static function maxRows(): int {
@@ -179,7 +181,7 @@ class FunctionsExportExcel {
 	 * Memoria y segundos para generar el libro: los mínimos (MEMORY_LIMIT / MAX_SECONDS)
 	 * crecen con el número de celdas (~2 KB y 1 s cada 4000 celdas) hasta los máximos.
 	 *
-	 * @param array $sheets Hojas (ver `build`).
+	 * @param array $sheets Hojas (ver `buildExcel`).
 	 * @return array ['memory' => string ej. '512M', 'seconds' => int]
 	 */
 	public function resourceBudget(array $sheets): array {
@@ -195,7 +197,7 @@ class FunctionsExportExcel {
 
 	/******************************************************************************/
 	/**
-	 * Construye el libro y lo guarda en un temporal. Útil en pruebas; `download` lo usa internamente.
+	 * Construye el libro y lo guarda en un temporal. Útil en pruebas; `downloadExcel` lo usa internamente.
 	 * Tras la llamada, `lastMeta()` informa de las filas escritas y si hubo truncado.
 	 *
 	 * @param array $sheets  Hojas (ver especificación en specs/technical.md §2): title, columns, rows, groups?, totals?.
@@ -205,10 +207,10 @@ class FunctionsExportExcel {
 	 *
 	 * @example
 	 * ```php
-	 * $path = $Export->build([[ 'title' => 'Datos', 'columns' => [['key' => 'a', 'label' => 'A', 'type' => 'text']], 'rows' => [['a' => 'x']] ]]);
+	 * $path = $Export->buildExcel([[ 'title' => 'Datos', 'columns' => [['key' => 'a', 'label' => 'A', 'type' => 'text']], 'rows' => [['a' => 'x']] ]]);
 	 * ```
 	 */
-	public function build(array $sheets, array $options = []): string {
+	public function buildExcel(array $sheets, array $options = []): string {
 		if (!$this->loadPhpSpreadsheet()) {
 			throw new RuntimeException('PhpSpreadsheet no disponible');
 		}
@@ -223,8 +225,8 @@ class FunctionsExportExcel {
 		$usados    = [];
 		foreach ($sheets as $i => $spec) {
 			$ws = $book->createSheet();
-			$ws->setTitle($this->uniqueTitle((string) ($spec['title'] ?? ''), $i, $usados));
-			$res        = $this->writeSheet($ws, $spec, $limit);
+			$ws->setTitle($this->excelUniqueTitle((string) ($spec['title'] ?? ''), $i, $usados));
+			$res        = $this->excelWriteSheet($ws, $spec, $limit);
 			$total     += $res['rows'];
 			$truncated  = $truncated || $res['truncated'];
 		}
@@ -235,8 +237,8 @@ class FunctionsExportExcel {
 
 		if (($options['info'] ?? true) !== false) {
 			$ws = $book->createSheet();
-			$ws->setTitle($this->uniqueTitle('Filtros', count($sheets), $usados));
-			$this->writeInfoSheet($ws, $options, $total, $truncated, $limit);
+			$ws->setTitle($this->excelUniqueTitle('Filtros', count($sheets), $usados));
+			$this->excelWriteInfoSheet($ws, $options, $total, $truncated, $limit);
 		}
 		$book->setActiveSheetIndex(0);
 
@@ -275,7 +277,7 @@ class FunctionsExportExcel {
 	 *
 	 * `acquire()` NO gasta cuota: toma el bloqueo de concurrencia (`flock` no bloqueante sobre un temporal por
 	 * usuario) y comprueba que la ventana no esté agotada. La marca de frecuencia solo se apunta con `commit()`
-	 * (o con `download()` si el controlador no la confirmó), de modo que los rechazos 405/400/500 no consumen
+	 * (o con `downloadExcel()` si el controlador no la confirmó), de modo que los rechazos 405/400/500 no consumen
 	 * los 10/min. El bloqueo lo libera `release()` o, en su defecto, el sistema al terminar la petición.
 	 * La frecuencia se guarda en otro temporal (`xlsxguard_*.json`) como lista de marcas de tiempo; los archivos
 	 * `xlsxguard_*` no los borra `cleanOldTemps()` (H-01). Independiente del `RateLimiter` global. Fail-open si no
@@ -288,12 +290,12 @@ class FunctionsExportExcel {
 	 *
 	 * @example
 	 * ```php
-	 * $Export  = new FunctionsExportExcel();
+	 * $Export  = new FunctionsExportData();
 	 * $limite  = $Export->acquire($userId);
 	 * if ($limite !== '') { $Export->auditReject($this->controllerName, $ruta, 429); Response::error($limite, 429); }
 	 * $filtro  = $this->armarFiltro();            // si es inválido: $Export->release() + auditReject(..., 400) + 400
 	 * $Export->commit();                          // filtro válido: ahora sí cuenta para el límite
-	 * // ... consulta ... $Export->download(...)
+	 * // ... consulta ... $Export->downloadExcel(...)
 	 * ```
 	 */
 	public function acquire(string $userKey, int $maxPerWindow = self::RATE_MAX, int $windowSeconds = self::RATE_WINDOW): string {
@@ -333,7 +335,7 @@ class FunctionsExportExcel {
 	/******************************************************************************/
 	/**
 	 * Confirma la exportación y apunta la marca de frecuencia (Q12). Se llama tras validar el filtro con éxito y
-	 * antes de la consulta/descarga. Idempotente: una segunda llamada (o la de `download()`) no cuenta de nuevo.
+	 * antes de la consulta/descarga. Idempotente: una segunda llamada (o la de `downloadExcel()`) no cuenta de nuevo.
 	 * No hace nada si `acquire()` no concedió el paso o si ya se llamó a `release()`.
 	 *
 	 * @return void
@@ -369,7 +371,7 @@ class FunctionsExportExcel {
 	/******************************************************************************/
 	/**
 	 * Libera siempre el bloqueo de concurrencia tomado por `acquire` y descarta una confirmación pendiente
-	 * (tras `release()`, `commit()` no cuenta). Llamar en todo rechazo posterior a `acquire` (400/500). `download()`
+	 * (tras `release()`, `commit()` no cuenta). Llamar en todo rechazo posterior a `acquire` (400/500). `downloadExcel()`
 	 * termina con `exit` y el sistema lo libera.
 	 *
 	 * @return void
@@ -440,12 +442,12 @@ class FunctionsExportExcel {
 	 * responde un JSON genérico (503 si la librería/extensiones faltan; 500 en otro caso).
 	 *
 	 * @param string $fileName Nombre sin extensión (se sanea).
-	 * @param array  $sheets   Hojas (ver `build`).
-	 * @param array  $options  Opciones (ver `build`) más `'audit' => ['controller' => string, 'userId' => string]`
+	 * @param array  $sheets   Hojas (ver `buildExcel`).
+	 * @param array  $options  Opciones (ver `buildExcel`) más `'audit' => ['controller' => string, 'userId' => string]`
 	 *                         para registrar la exportación en `AuditLogger` (Q11) con las filas reales.
 	 * @return void No retorna: termina la petición.
 	 */
-	public function download(string $fileName, array $sheets, array $options = []): void {
+	public function downloadExcel(string $fileName, array $sheets, array $options = []): void {
 		// Presupuesto proporcional al tamaño del libro (celdas = filas x columnas)
 		$budget = $this->resourceBudget($sheets);
 		$mem = ini_get('memory_limit');
@@ -456,7 +458,7 @@ class FunctionsExportExcel {
 
 		$missing = $this->loadPhpSpreadsheet() ? $this->missingExtensions() : ['PhpSpreadsheet'];
 		if (!empty($missing)) {
-			error_log('FunctionsExportExcel: exportación no disponible, falta: ' . implode(',', $missing));
+			error_log('FunctionsExportData: exportación no disponible, falta: ' . implode(',', $missing));
 			Response::error('Exportación no disponible', 503);
 			return;
 		}
@@ -467,7 +469,7 @@ class FunctionsExportExcel {
 		$this->cleanOldTemps();
 		$path = null;
 		try {
-			$path = $this->build($sheets, $options);
+			$path = $this->buildExcel($sheets, $options);
 			$meta = $this->_meta;
 			// Q11: auditoría (solo metadatos) una vez conocidas las filas reales y antes de emitir el archivo
 			if (!empty($options['audit']) && is_array($options['audit'])) {
@@ -496,7 +498,7 @@ class FunctionsExportExcel {
 				@unlink($path);
 				$path = null;
 			}
-			error_log('FunctionsExportExcel: ' . get_class($e) . ': ' . $e->getMessage());
+			error_log('FunctionsExportData: ' . get_class($e) . ': ' . $e->getMessage());
 			Response::error('No se pudo generar el archivo', 500);
 			return;
 		} finally {
@@ -521,7 +523,7 @@ class FunctionsExportExcel {
 	 * @param int   $limit Filas máximas.
 	 * @return array ['rows' => int, 'truncated' => bool]
 	 */
-	private function writeSheet($ws, array $spec, int $limit): array {
+	private function excelWriteSheet($ws, array $spec, int $limit): array {
 		$Coord = '\\PhpOffice\\PhpSpreadsheet\\Cell\\Coordinate';
 		$columns = array_slice(array_values($spec['columns'] ?? []), 0, self::MAX_COLS);
 		$rows    = array_values($spec['rows'] ?? []);
@@ -541,7 +543,7 @@ class FunctionsExportExcel {
 					continue;
 				}
 				$a = $Coord::stringFromColumnIndex($from + 1) . $r;
-				$this->setText($ws, $a, (string) ($g['label'] ?? ''));
+				$this->excelSetText($ws, $a, (string) ($g['label'] ?? ''));
 				if ($to > $from) {
 					$ws->mergeCells($a . ':' . $Coord::stringFromColumnIndex($to + 1) . $r);
 				}
@@ -556,7 +558,7 @@ class FunctionsExportExcel {
 		$widths    = [];
 		foreach ($columns as $c => $col) {
 			$label = (string) ($col['label'] ?? $col['key'] ?? '');
-			$this->setText($ws, $Coord::stringFromColumnIndex($c + 1) . $headerRow, $label);
+			$this->excelSetText($ws, $Coord::stringFromColumnIndex($c + 1) . $headerRow, $label);
 			$widths[$c] = $this->strLen($label);
 		}
 		if ($nCols > 0) {
@@ -574,7 +576,7 @@ class FunctionsExportExcel {
 				$key  = $col['key'] ?? null;
 				$val  = ($key !== null && is_array($row)) ? ($row[$key] ?? null) : null;
 				$cell = $Coord::stringFromColumnIndex($c + 1) . $r;
-				$len  = $this->writeCell($ws, $cell, $val, $col, $sums, $c);
+				$len  = $this->excelWriteCell($ws, $cell, $val, $col, $sums, $c);
 				if ($n < 200 && $len > $widths[$c]) {
 					$widths[$c] = $len;
 				}
@@ -586,13 +588,13 @@ class FunctionsExportExcel {
 		// Fila de total (valores numéricos propios, sin fórmulas)
 		if (!empty($spec['totals']) && $nCols > 0) {
 			$tot = $spec['totals'];
-			$this->setText($ws, 'A' . $r, (string) ($tot['label'] ?? 'Total'));
+			$this->excelSetText($ws, 'A' . $r, (string) ($tot['label'] ?? 'Total'));
 			foreach ((array) ($tot['sum'] ?? []) as $k) {
 				foreach ($columns as $c => $col) {
 					if (($col['key'] ?? null) === $k) {
 						$cell = $Coord::stringFromColumnIndex($c + 1) . $r;
 						$ws->setCellValueExplicit($cell, (float) ($sums[$c] ?? 0), \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_NUMERIC);
-						$this->applyFormat($ws, $cell, $col);
+						$this->excelApplyFormat($ws, $cell, $col);
 					}
 				}
 			}
@@ -616,13 +618,13 @@ class FunctionsExportExcel {
 	 * Escribe la hoja de información (filtros, usuario, fecha, filas, truncado e info predictiva).
 	 *
 	 * @param \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet $ws Hoja destino.
-	 * @param array $options Opciones de `build`.
+	 * @param array $options Opciones de `buildExcel`.
 	 * @param int   $rows    Filas exportadas.
 	 * @param bool  $truncated Si el resultado se truncó.
 	 * @param int   $limit   Tope aplicado.
 	 * @return void
 	 */
-	private function writeInfoSheet($ws, array $options, int $rows, bool $truncated, int $limit): void {
+	private function excelWriteInfoSheet($ws, array $options, int $rows, bool $truncated, int $limit): void {
 		$lines = [['Exportación', date('d-m-Y H:i')]];
 		if (!empty($options['user'])) {
 			$lines[] = ['Usuario', (string) $options['user']];
@@ -648,8 +650,8 @@ class FunctionsExportExcel {
 		}
 		$r = 1;
 		foreach ($lines as $l) {
-			$this->setText($ws, 'A' . $r, $l[0]);
-			$this->setText($ws, 'B' . $r, $l[1]);
+			$this->excelSetText($ws, 'A' . $r, $l[0]);
+			$this->excelSetText($ws, 'B' . $r, $l[1]);
 			$ws->getStyle('A' . $r)->getFont()->setBold(true);
 			$r++;
 		}
@@ -661,7 +663,7 @@ class FunctionsExportExcel {
 	/**
 	 * Escribe una celda de datos según el tipo de la columna. Devuelve la longitud visible (para el ancho).
 	 */
-	private function writeCell($ws, string $cell, $val, array $col, array &$sums, int $c): int {
+	private function excelWriteCell($ws, string $cell, $val, array $col, array &$sums, int $c): int {
 		$type = $col['type'] ?? 'text';
 		if ($val === null || $val === '' || is_array($val) || is_object($val) && !($val instanceof \DateTimeInterface)) {
 			return 0;
@@ -679,7 +681,7 @@ class FunctionsExportExcel {
 					$num = $num / 100;
 				}
 				$ws->setCellValueExplicit($cell, $type === 'int' ? (int) $num : $num, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_NUMERIC);
-				$this->applyFormat($ws, $cell, $col);
+				$this->excelApplyFormat($ws, $cell, $col);
 				$sums[$c] = ($sums[$c] ?? 0) + $num;
 				return strlen((string) $val) + 2;
 			case 'date':
@@ -689,17 +691,17 @@ class FunctionsExportExcel {
 					return 0;
 				}
 				$ws->setCellValueExplicit($cell, \PhpOffice\PhpSpreadsheet\Shared\Date::PHPToExcel($dt), \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_NUMERIC);
-				$this->applyFormat($ws, $cell, $col);
+				$this->excelApplyFormat($ws, $cell, $col);
 				return $type === 'date' ? 10 : 16;
 			default:
-				$len = $this->setText($ws, $cell, is_bool($val) ? ($val ? '1' : '0') : (string) $val);
+				$len = $this->excelSetText($ws, $cell, is_bool($val) ? ($val ? '1' : '0') : (string) $val);
 				return $len;
 		}
 	}
 
 	/******************************************************************************/
 	/** Escribe un texto con TYPE_STRING y quotePrefix si procede. Devuelve su longitud (máx. de línea). */
-	private function setText($ws, string $cell, string $text): int {
+	private function excelSetText($ws, string $cell, string $text): int {
 		[$t, $quote] = $this->sanitizeText($text);
 		if ($t === '') {
 			return 0;
@@ -712,7 +714,7 @@ class FunctionsExportExcel {
 	}
 
 	/** Aplica el formato numérico/fecha de la columna. */
-	private function applyFormat($ws, string $cell, array $col): void {
+	private function excelApplyFormat($ws, string $cell, array $col): void {
 		$type = $col['type'] ?? 'text';
 		$dec  = isset($col['decimals']) ? max(0, (int) $col['decimals']) : ($type === 'decimal' ? 2 : ($type === 'percent' ? 2 : 0));
 		$fmt  = null;
@@ -746,7 +748,7 @@ class FunctionsExportExcel {
 	}
 
 	/** Título de hoja válido (sin []:*?/\ y <= 31) y único. */
-	private function uniqueTitle(string $title, int $i, array &$usados): string {
+	private function excelUniqueTitle(string $title, int $i, array &$usados): string {
 		$t = trim((string) preg_replace('/[\[\]:*?\/\\\\]/', '', $title));
 		$t = function_exists('mb_substr') ? mb_substr($t, 0, 31, 'UTF-8') : substr($t, 0, 31);
 		if ($t === '') {
