@@ -241,8 +241,73 @@ class MailSender{
             }
         }
 
+        /************************************/
+        // Adjuntos opcionales (solo canales SMTP/Gmail): ver normalizeAttachments()
+        if (!empty($query['attachments'])) {
+            $att = $this->normalizeAttachments($query['attachments']);
+            if (isset($att['errors'])) {
+                foreach ($att['errors'] as $msg) { $errors[] = ["message" => $msg]; }
+            }
+        }
+
         // Retorno de datos
         return (empty($errors)) ? true : $errors;
+
+    }
+
+    /******************************************************************************/
+    /**
+     * Valida y normaliza los adjuntos opcionales ($query['attachments']).
+     * Cada ítem: ['path'=>ruta, 'alias'=>?nombre visible, 'cid'=>?id para imágenes embebidas].
+     * Reglas: el archivo debe existir, ser legible y estar DENTRO de ConfigAPP::APP['mailAttachmentsBasePath'];
+     * máximo 10 MB por archivo y 20 MB en total; alias/cid sin CR/LF (header injection).
+     *
+     * @param mixed $attachments Lista de adjuntos.
+     * @return array ['items'=>[['path','alias','cid'],...]] o ['errors'=>[mensajes]].
+     */
+    private function normalizeAttachments($attachments): array {
+
+        $maxFile  = 10 * 1024 * 1024;
+        $maxTotal = 20 * 1024 * 1024;
+        $errors   = [];
+        $items    = [];
+        $total    = 0;
+
+        $base = realpath((string)(ConfigAPP::APP['mailAttachmentsBasePath'] ?? ''));
+        if ($base === false) {
+            return ['errors' => ['La carpeta base de adjuntos no existe']];
+        }
+        $base = rtrim($base, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+
+        if (!is_array($attachments)) {
+            return ['errors' => ['attachments debe ser un arreglo']];
+        }
+        foreach ($attachments as $i => $att) {
+            $n    = $i + 1;
+            $path = is_array($att) ? (string)($att['path'] ?? '') : '';
+            $real = ($path !== '') ? realpath($path) : false;
+            if ($real === false || !is_file($real) || !is_readable($real)) {
+                $errors[] = "adjunto $n: archivo no encontrado o ilegible";
+                continue;
+            }
+            if (strpos($real, $base) !== 0) {
+                $errors[] = "adjunto $n: fuera de la carpeta permitida";
+                continue;
+            }
+            $size = (int)filesize($real);
+            $total += $size;
+            if ($size > $maxFile) { $errors[] = "adjunto $n: supera 10 MB"; continue; }
+            $alias = isset($att['alias']) ? (string)$att['alias'] : '';
+            $cid   = isset($att['cid'])   ? (string)$att['cid']   : '';
+            if (preg_match('/[\r\n]/', $alias . $cid)) {
+                $errors[] = "adjunto $n: alias o cid con caracteres no permitidos";
+                continue;
+            }
+            $items[] = ['path' => $real, 'alias' => ($alias !== '' ? basename($alias) : null), 'cid' => ($cid !== '' ? $cid : null)];
+        }
+        if ($total > $maxTotal) { $errors[] = 'Los adjuntos superan 20 MB en total'; }
+
+        return empty($errors) ? ['items' => $items] : ['errors' => $errors];
 
     }
 
@@ -252,7 +317,8 @@ class MailSender{
      * Ejecuta el envío físico del correo electrónico utilizando una conexión SMTP.
      * * @param mixed $TemplateData Información del sistema o variables para la plantilla.
      * @param array $ConfigMail Credenciales del servidor (URL, Puerto, Usuario, etc.).
-     * @param array $query Datos del envío (Destinatario, Asunto, etc.).
+     * @param array $query Datos del envío (Destinatario, Asunto, etc.). Opcional 'attachments': lista de
+     *                     ['path','alias','cid'] dentro de ConfigAPP::APP['mailAttachmentsBasePath'].
      * @return bool|string True si se envió, o el log del error en caso de fallo.
      */
     private function sendMail($TemplateData, $ConfigMail, $query){
@@ -286,6 +352,14 @@ class MailSender{
         // Generación del cuerpo HTML procesando la plantilla correspondiente
         // allowHtml: por defecto el Mensaje admite HTML (comportamiento histórico); con false se escapa.
         $message = $this->templateEmail($TemplateData, $query['template'], $query['Post'], $query['allowHtml'] ?? true);
+
+        // Adjuntos opcionales (ya validados en validateMail); sin 'attachments' no hay cambios
+        if (!empty($query['attachments'])) {
+            $att = $this->normalizeAttachments($query['attachments']);
+            foreach ($att['items'] ?? [] as $item) {
+                $smtp->attach($item['path'], $item['alias'], $item['cid']);
+            }
+        }
 
         // Ejecución del envío
         $sent  = $smtp->send($message, true);
