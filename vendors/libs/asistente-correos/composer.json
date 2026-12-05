@@ -1,0 +1,27 @@
+{
+    "name": "coreengine/asistente-correos-libs",
+    "description": "Librerias del modulo Asistente Correos (motor Agente\\)",
+    "type": "project",
+    "require": {
+        "php": ">=8.3",
+        "ext-curl": "*",
+        "ext-intl": "*",
+        "ext-mbstring": "*",
+        "ext-pdo": "*",
+        "ext-sodium": "*",
+        "google/apiclient": "^2.15",
+        "guzzlehttp/guzzle": "^7.0 || ^8.0",
+        "illuminate/database": "^12.0",
+        "smalot/pdfparser": "^2.10",
+        "thiagoalessio/tesseract_ocr": "^2.13",
+        "webklex/php-imap": "^6.0"
+    },
+    "suggest": {
+        "ext-pdo_pgsql": "Conexion directa a bases PostgreSQL de los clientes",
+        "ext-pdo_sqlsrv": "Conexion directa a bases SQL Server de los clientes"
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "sort-packages": true
+    }
+}
