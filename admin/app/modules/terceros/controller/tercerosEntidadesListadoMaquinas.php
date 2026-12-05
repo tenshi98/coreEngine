@@ -99,6 +99,10 @@ class tercerosEntidadesListadoMaquinas extends ControllerBase {
             // a la lista de valores.
             $ElementsIDs = array_map('intval', array_column($arrMaq['data'], 'idMaquina'));
         }
+        // Con la lista vacia el SQL quedaria 'NOT IN ()' (invalido): se usa un 0 de guarda (los IDs reales son > 0)
+        if (empty($ElementsIDs)) {
+            $ElementsIDs = [0];
+        }
         // Se generan los placeholders necesarios para vincular posteriormente
         // cada identificador mediante parámetros preparados.
         $placeholders = implode(',', array_fill(0, count($ElementsIDs), '?'));
@@ -384,6 +388,10 @@ class tercerosEntidadesListadoMaquinas extends ControllerBase {
             // Obtiene los identificadores de las campañas existentes y los agrega
             // a la lista de valores.
             $ElementsIDs = array_map('intval', array_column($arrMaq['data'], 'idMaquina'));
+        }
+        // Con la lista vacia el SQL quedaria 'NOT IN ()' (invalido): se usa un 0 de guarda (los IDs reales son > 0)
+        if (empty($ElementsIDs)) {
+            $ElementsIDs = [0];
         }
         // Se generan los placeholders necesarios para vincular posteriormente
         // cada identificador mediante parámetros preparados.
