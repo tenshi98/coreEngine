@@ -68,7 +68,63 @@ class coreSistemaInstaller extends ControllerInstaller {
 
         /************************************/
         // Variables
-        $arrPermisos  = array();
+        $arrTables        = $this->listTables();
+        $arrOptimizations = $this->optimizeTables();
+        $arrPermisos      = array();
+
+        /************************************/
+        // Verifico si existe
+        if($arrTables){
+            // Recorro los datos
+            foreach ($arrTables as $table) {
+                /************************************/
+                // Preparo los datos
+                $xParams = ['query' => $table, 'newBDConn' => $DBConn];
+                // Se ejecuta la query
+                $xTable  = $this->Base_createTable($xParams);
+                /************************************/
+                // Si falla la ejecucion, se revierte de inmediato
+                if ($xTable['status'] === false) {
+                    // Se revierte la transaccion activa (no-op si no hay transaccion)
+                    $this->Base_transactionRollback();
+                    // Se diferencian los errores de validación de los de base de datos
+                    if (is_array($xTable['error'] ?? null)) {
+                        Response::error('Datos inválidos', 400, $xTable['error']);
+                    }
+                    // Se reporta el error
+                    Response::error('Error al operar con la Base de Datos', 500, $xTable['error']);
+                }
+            }
+        }
+
+        /************************************/
+        // Verifico si existe
+        if($arrOptimizations){
+            // Recorro los datos
+            foreach ($arrOptimizations as $query) {
+                /************************************/
+                // Preparo los datos
+                $xParams      = ['query' => $query, 'newBDConn' => $DBConn];
+                // Ejecuto la query
+                $ResponseExec = $this->Base_queryExecute($xParams);
+                /************************************/
+                // Si falla la la ejecucion, se muestra alerta
+                if ($ResponseExec['status'] === false) {
+                    // Se revierte la transaccion activa (no-op si no hay transaccion)
+                    $this->Base_transactionRollback();
+                    // Se diferencian los errores de validación de los de base de datos
+                    if (is_array($ResponseExec['error'] ?? null)) {
+                        Response::error('Datos inválidos', 400, $ResponseExec['error']);
+                    }
+                    // Se reporta el error
+                    Response::error('Error al operar con la Base de Datos', 500, $ResponseExec['error']);
+                }
+            }
+        }
+
+        /************************************/
+        // El DDL confirma de forma implicita: se abre una transaccion nueva para los DML
+        $this->Base_transactionBegin();
 
         /*******************************************************/
         /*                 SE GENERAN LAS RUTAS                */
@@ -183,6 +239,50 @@ class coreSistemaInstaller extends ControllerInstaller {
             ],
             default => [],
         };
+    }
+
+    /*******************************************************************/
+    // Tablas del modulo
+    /*******************************************************************/
+    public function listTables(){
+
+        /************************************/
+        // Variables
+        $arrTables = array();
+
+        /*******************************************************/
+        /*                 SE GENERAN LAS TABLAS               */
+        /*******************************************************/
+        // Claves de idempotencia de escrituras (ADR-0034, vendors/application/security/IdempotencyKey.php)
+        $arrTables[] = [
+            'table'      => 'core_idempotencia',
+            'data'       => '`idIdem` bigint(20) unsigned NOT NULL AUTO_INCREMENT,`idUsuario` int(10) unsigned NOT NULL DEFAULT 0,`Clave` varchar(64) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL,`Ruta` varchar(190) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL,`HashCuerpo` char(64) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL,`Estado` tinyint(3) unsigned NOT NULL DEFAULT 1,`Codigo` smallint(5) unsigned NOT NULL DEFAULT 0,`Respuesta` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,`Creacion` datetime NOT NULL,`Expira` datetime NOT NULL',
+            'primaryKey' => 'idIdem',
+            'comentario' => 'Creado desde el Instalador',
+        ];
+
+        /************************************/
+        // Retorno la respuesta de la consulta
+        return $arrTables;
+
+    }
+
+    /*******************************************************************/
+    // Optimizaciones de las tablas
+    /*******************************************************************/
+    public function optimizeTables(){
+
+        /*******************************************************/
+        /*            SE GENERAN LAS OPTIMIZACIONES            */
+        /*******************************************************/
+        $arrOptimizations = [
+            'ALTER TABLE core_idempotencia ADD UNIQUE INDEX IF NOT EXISTS uk_idem_usuario_clave_ruta (idUsuario, Clave, Ruta),ADD INDEX IF NOT EXISTS idx_idem_expira (Expira);',
+        ];
+
+        /************************************/
+        // Retorna las optimizaciones
+        return $arrOptimizations;
+
     }
 
     /*******************************************************************/
