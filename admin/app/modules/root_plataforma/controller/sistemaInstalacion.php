@@ -373,8 +373,8 @@ class sistemaInstalacion extends ControllerBase {
             $Response       = $ControllerData->InstallModule();
             //si es la respuesta esperada
             if ($Response){
-                // Devuelvo true con código 200 (OK)
-                Response::success(true);
+                // Devuelvo true con código 200 (OK); si el instalador expone avisos no fatales, van en data.avisos
+                $this->responderInstalacionOk($ControllerData);
             //si no lo es
             } else {
                 // Si es un array (errores o datos no esperados) o cualquier otra cosa no numérica,
@@ -418,8 +418,8 @@ class sistemaInstalacion extends ControllerBase {
             $Response       = $ControllerData->InstallModule();
             //si es la respuesta esperada
             if ($Response){
-                // Devuelvo true con código 200 (OK)
-                Response::success(true);
+                // Devuelvo true con código 200 (OK); si el instalador expone avisos no fatales, van en data.avisos
+                $this->responderInstalacionOk($ControllerData);
             //si no lo es
             } else {
                 // Si es un array (errores o datos no esperados) o cualquier otra cosa no numérica,
@@ -430,6 +430,18 @@ class sistemaInstalacion extends ControllerBase {
             Response::error('Instalador no existe', 500);
         }
 
+    }
+
+    /*******************************************************************/
+    // Respuesta de exito de instalacion/actualizacion. Si el instalador expone getAvisos() con contenido
+    // (avisos no fatales, p. ej. permisos), se envian en data.avisos; si no, el caso historico: true.
+    /*******************************************************************/
+    private function responderInstalacionOk($ControllerData){
+        $avisos = method_exists($ControllerData, 'getAvisos') ? $ControllerData->getAvisos() : [];
+        if (is_array($avisos) && $avisos) {
+            Response::success(true, ['avisos' => array_values(array_map('strval', $avisos))]);
+        }
+        Response::success(true);
     }
 
     /*******************************************************************/
