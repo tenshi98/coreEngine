@@ -60,6 +60,7 @@ class main extends ControllerBase {
             'PageKeywords'    => ConfigAPP::SOFTWARE['SoftwareName'],
             /*=========== Datos Consultados ===========*/
             'rowOpciones'    => $rowOpciones['data'],
+            'captchaEnabled' => !empty(ConfigAPP::APP['loginCaptchaEnabled']),
 
         ];
 
@@ -69,6 +70,24 @@ class main extends ControllerBase {
         echo $view->render('../app/templates/guest-header.php');
         echo $view->render('../'.$this->returnRutaVista(__DIR__, 'app').'/main-login.php');
         echo $view->render('../app/templates/guest-footer.php');
+
+    }
+
+    /*******************************************************************/
+    // Imagen - Captcha del login (F3 \Image::captcha). El código queda en SESSION.captcha
+    /*******************************************************************/
+    public function captcha($f3){
+
+        // Solo disponible si está habilitado en ConfigAPP
+        if (empty(ConfigAPP::APP['loginCaptchaEnabled'])) {
+            $f3->error(404);
+            return;
+        }
+        $img = new Image();
+        $img->captcha('Lato-Bold.ttf', 22, 5, 'SESSION.captcha', __DIR__ . '/../../../fonts/', 0x000000, 0xFFFFFF);
+        header('Content-Type: image/png');
+        header('Cache-Control: no-store, no-cache, must-revalidate');
+        $img->render('png');
 
     }
 
