@@ -250,16 +250,10 @@ class FunctionsDataText {
 		if ($dataVal !== true) { return $dataVal; }
 
         /********************** Proceso de Normalizacion **********************/
-        // Minúsculas, sin tildes (cuando iconv está disponible) y recorte de bordes
-        $slug = trim((string)$texto);
-        $slug = function_exists('mb_strtolower') ? mb_strtolower($slug, 'UTF-8') : strtolower($slug);
-        if (function_exists('iconv')) {
-            $slug = (string)iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $slug);
-        }
-        // Tras transliterar se vuelve a minúsculas (algunas transliteraciones devuelven mayúsculas)
-        $slug = strtolower($slug);
-        // Cualquier secuencia no alfanumérica se colapsa en un único guion
-        $slug = (string)preg_replace('/[^a-z0-9]+/i', '-', $slug);
+        // \Web::slug de F3 (minúsculas, sin tildes, separadores a guion); luego se
+        // restringe a ASCII [a-z0-9-] como antes (letras no latinas quedan como guion)
+        $slug = \Web::instance()->slug(trim((string)$texto));
+        $slug = (string)preg_replace('/[^a-z0-9]+/', '-', $slug);
         $slug = trim($slug, '-');
 
         // Corte de seguridad en borde de palabra bajo el máximo de 200 caracteres
