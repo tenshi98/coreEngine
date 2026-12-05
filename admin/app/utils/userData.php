@@ -16,6 +16,10 @@ $f3->route('GET /principal/campanaVentasRegion',                   'gestionCampa
 $f3->route('GET /principal/docMercantilesComunas',                 'gestionDocumentosWidgets->facturacionComunas');   // Facturación por Comunas
 $f3->route('GET /principal/asistenteIaUso',                         'asistenteIAWidgets->asistenteIaUso');             // Uso del asistente IA (30 días)
 $f3->route('GET /principal/asistenteIaModelos',                     'asistenteIAWidgets->asistenteIaModelos');         // Modelos locales listos del asistente IA
+$f3->route('GET /principal/asistenteActividad',                   'asistenteCorreosWidgets->actividad');             // Asistente: Actividad
+$f3->route('GET /principal/asistenteCostosIA',                    'asistenteCorreosWidgets->costosIA');              // Asistente: Costos IA
+$f3->route('GET /principal/asistenteInfra',                       'asistenteCorreosWidgets->infraestructura');       // Asistente: Infraestructura
+$f3->route('GET /principal/asistentePorAutomatizacion',           'asistenteCorreosWidgets->porAutomatizacion');     // Asistente: Por automatizacion
 
 // Rutas de Widgets Reserva Servicios
 $f3->route('GET /principal/reservaServicios/solicitudesNuevas',     'reservaServiciosWidgets->solicitudesNuevas');     // Solicitudes Nuevas

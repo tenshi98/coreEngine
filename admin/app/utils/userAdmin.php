@@ -63,16 +63,10 @@ if($f3->get('SESSION.DataInfo.UserType')==1){
     $f3->route('GET  /Core/testeos/controladores',            'testeos->controladores');  //Pruebas al controlador base
     $f3->route('GET  /Core/testeos/funciones',                'testeos->funciones');      //Pruebas a las funciones
     //Envios de datos
-    $f3->route('GET /Core/testeos/send_SMTPMail',            'testeos->SMTPMail');                 //Envio de correo por SMTP (solo un correo, con uno o varios receptores)
-    $f3->route('GET /Core/testeos/send_GMail',               'testeos->GMail');                    //Envio de correo por Gmail (solo un correo, con uno o varios receptores)
-    $f3->route('GET /Core/testeos/send_SendingBlue',         'testeos->SendingBlue');              //Envio de correo por Sending Blue
+    $f3->route('GET /Core/testeos/send_Mail',                'testeos->Mail');                     //Envio de correo de prueba (motor a elegir)
     $f3->route('GET /Core/testeos/send_Whatsapp',            'testeos->Whatsapp');                 //Envio de mensaje por Whatsapp
-    $f3->route('GET /Core/testeos/send_mailTemplateSelect',  'testeos->testMailTemplateSelect');   //Prueba Plantilla Email
-    $f3->route('GET /Core/testeos/send_mailTemplate/@id',    'testeos->testMailTemplate');         //Prueba Plantilla Email
 
-    $f3->route('POST /Core/testeos/send_SMTPMail',    'testeos->send_SMTPMail');      //Envio de correo por SMTP (solo un correo, con uno o varios receptores)
-    $f3->route('POST /Core/testeos/send_GMail',       'testeos->send_GMail');         //Envio de correo por Gmail (solo un correo, con uno o varios receptores)
-    $f3->route('POST /Core/testeos/send_SendingBlue', 'testeos->send_SendingBlue');   //Envio de correo por Sending Blue
+    $f3->route('POST /Core/testeos/send_Mail',        'testeos->send_Mail');          //Envio de correo de prueba (motor a elegir)
     $f3->route('POST /Core/testeos/send_Whatsapp',    'testeos->send_Whatsapp');      //Envio de mensaje por Whatsapp
 
     /*************************************************************/
@@ -204,6 +198,19 @@ if($f3->get('SESSION.DataInfo.UserType')==1){
     //Acciones
     $f3->route('POST /Core/plataforma/configuracion/update',   'sistemaOpciones->Update');    // Editar por post (modificar y subir archivos)
     $f3->route('PUT  /Core/plataforma/configuracion/delFiles', 'sistemaOpciones->DelFiles');  //Permite eliminar archivos
+    /*************************************************************/
+    /*                 Plantillas de Correo (Core)               */
+    /*************************************************************/
+    //Vistas
+    $f3->route('GET /Core/plataforma/plantillasCorreo/listAll',        'plantillasCorreo->listAll');       // Listar plantillas
+    $f3->route('GET /Core/plataforma/plantillasCorreo/view/@nombre',   'plantillasCorreo->View');          // Ver plantilla
+    $f3->route('GET /Core/plataforma/plantillasCorreo/getID/@nombre',  'plantillasCorreo->GetID');         // Formulario de edicion
+    //Fragments
+    $f3->route('GET /Core/plataforma/plantillasCorreo/updateList',     'plantillasCorreo->UpdateList');    // Actualizar lista
+    //Acciones
+    $f3->route('POST /Core/plataforma/plantillasCorreo/update',        'plantillasCorreo->Update');        // Editar por post
+    $f3->route('POST /Core/plataforma/plantillasCorreo/previsualizar', 'plantillasCorreo->Previsualizar'); // Previsualizar sin guardar
+    $f3->route('POST /Core/plataforma/plantillasCorreo/restaurar',     'plantillasCorreo->Restaurar');     // Volver al archivo base
     /*************************************************************/
     /*                  Instalacion de Modulos                   */
     /*************************************************************/
