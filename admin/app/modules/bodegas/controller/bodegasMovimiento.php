@@ -987,6 +987,41 @@ class bodegasMovimiento extends ControllerBase {
         }
 
         /************************************/
+        // Anti-duplicado (ADR-0034, capa B): un documento de facturacion genera como maximo un
+        // movimiento de bodega. El lock de productos de arriba serializa el check-then-insert.
+        if (!empty($PostData['idFacturacion']) && (int)$PostData['idFacturacion'] > 0) {
+            // Se genera la query
+            $query = [
+                'data'    => 'idMovimiento',
+                'table'   => 'bodegas_movimientos',
+                'join'    => '',
+                'where'   => 'idFacturacion = ?',
+                'params'  => [(int)$PostData['idFacturacion']],
+                'group'   => '',
+                'having'  => '',
+                'order'   => ''
+            ];
+            // Preparo los datos
+            $xParams = ['query' => $query, 'newBDConn' => $DBConn];
+            // Ejecuto la query
+            $rowDup  = $this->Base_GetByID($xParams);
+            // Si falla la ejecucion, se revierte de inmediato
+            if ($rowDup['status'] === false) {
+                // Se revierte la transaccion activa (no-op si no hay transaccion)
+                $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                // Se reporta el error
+                return ['code' => 500, 'message' => 'Error al operar con la Base de Datos', 'error' => $rowDup['error'] ?? ''];
+            }
+            // Si ya existe, se rechaza
+            if (!empty($rowDup['data'])) {
+                // Se revierte la transaccion activa (no-op si no hay transaccion)
+                $this->Base_transactionRollback(['newBDConn' => $DBConn]);
+                // Se reporta el error
+                return ['code' => 409, 'message' => 'Este documento ya generó su movimiento de bodega'];
+            }
+        }
+
+        /************************************/
         // Ejecucion
         try {
 
